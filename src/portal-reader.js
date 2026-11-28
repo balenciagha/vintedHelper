@@ -262,8 +262,8 @@
         <strong class="vinted-portal-banner__avg">~${formatPln(stats.average)}</strong>
       </div>
       <div class="vinted-portal-banner__stats">
-        <span class="vinted-portal-banner__stat">Mediana: <strong>${formatPln(stats.median)}</strong></span>
-        <span class="vinted-portal-banner__stat">Zakres: <strong>${minStr}–${maxStr} zł</strong></span>
+        <span class="vinted-portal-banner__stat">Zakres cen</span>
+        <span class="vinted-portal-banner__stat"><strong>${minStr}–${maxStr} zł</strong></span>
       </div>
     `;
 

@@ -1007,7 +1007,7 @@
         priceSpan.className = 'vinted-price-pill__price is-visible';
         pill.title =
           `${portal.title}\n` +
-          `Średnia: ${formatPln(stats.average)} | Mediana: ${formatPln(stats.median)} | ` +
+          `Średnia: ${formatPln(stats.average)} | ` +
           `Zakres: ${formatPln(stats.min)}–${formatPln(stats.max)} (${stats.count} ofert)\n` +
           `Kliknij, aby zobaczyć szczegóły`;
       } else if (loadingPortalIds.has(portalId)) {
