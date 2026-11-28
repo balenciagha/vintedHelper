@@ -515,14 +515,83 @@
     return bestUrl;
   }
 
+  function renderNameDropdown(bar, names, activeValue) {
+    const dropdownBtn = bar.querySelector('.vinted-price-bar__dropdown-btn');
+    const dropdownMenu = bar.querySelector('.vinted-price-bar__dropdown-menu');
+    const inputEl = bar.querySelector('.vinted-price-bar__input');
+    if (!dropdownBtn || !dropdownMenu || !inputEl) {
+      return;
+    }
+
+    const uniqueNames = [];
+    const seen = new Set();
+    for (const raw of names || []) {
+      const cleaned = cleanText(raw);
+      if (!cleaned) continue;
+      const key = cleaned.toLowerCase();
+      if (seen.has(key)) continue;
+      seen.add(key);
+      uniqueNames.push(cleaned);
+    }
+
+    dropdownMenu.innerHTML = '';
+    bar.dataset.lensNamesJson = JSON.stringify(uniqueNames);
+
+    if (uniqueNames.length <= 1) {
+      dropdownBtn.classList.add('is-hidden');
+      dropdownMenu.classList.add('is-hidden');
+      dropdownBtn.setAttribute('aria-expanded', 'false');
+      bar.classList.remove('has-dropdown');
+      return;
+    }
+
+    dropdownBtn.classList.remove('is-hidden');
+    bar.classList.add('has-dropdown');
+
+    const activeLower = cleanText(activeValue || inputEl.value).toLowerCase();
+    for (const name of uniqueNames) {
+      const itemBtn = document.createElement('button');
+      itemBtn.type = 'button';
+      itemBtn.className = 'vinted-price-bar__dropdown-item';
+      const isSelected = name.toLowerCase() === activeLower;
+      if (isSelected) {
+        itemBtn.classList.add('is-selected');
+      }
+      itemBtn.title = name;
+
+      const labelSpan = document.createElement('span');
+      labelSpan.className = 'vinted-price-bar__dropdown-item-text';
+      labelSpan.textContent = name;
+
+      const checkSpan = document.createElement('span');
+      checkSpan.className = 'vinted-price-bar__dropdown-item-check';
+      checkSpan.textContent = isSelected ? '✓' : '';
+
+      itemBtn.appendChild(labelSpan);
+      itemBtn.appendChild(checkSpan);
+
+      itemBtn.addEventListener('click', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        inputEl.value = name;
+        inputEl.dataset.userEdited = '1';
+        inputEl.dataset.fromLens = '1';
+        dropdownMenu.classList.add('is-hidden');
+        dropdownBtn.setAttribute('aria-expanded', 'false');
+        renderNameDropdown(bar, uniqueNames, name);
+        requestPriceEstimates(bar, name, false);
+      });
+
+      dropdownMenu.appendChild(itemBtn);
+    }
+  }
+
   function applyLensIdentificationToBar(bar, payload) {
     if (!bar || !payload || !payload.bestName) {
       return;
     }
     const inputEl = bar.querySelector('.vinted-price-bar__input');
-    const sourceBadge = bar.querySelector('.vinted-price-bar__source');
-    const toggleBtn = bar.querySelector('.vinted-price-bar__sugg-toggle');
-    const suggestionsWrap = bar.querySelector('.vinted-price-bar__suggestions');
+    const statusChip = bar.querySelector('.vinted-price-bar__status');
 
     bar.dataset.autoIdentifyStarted = '1';
 
@@ -533,47 +602,13 @@
       inputEl.dataset.fromLens = '1';
     }
 
-    if (sourceBadge) {
-      sourceBadge.textContent = '✓ Rozpoznano';
-      sourceBadge.classList.remove('is-hidden', 'is-loading');
+    if (statusChip) {
+      statusChip.classList.add('is-hidden');
+      statusChip.classList.remove('is-loading');
     }
 
-    if (suggestionsWrap && toggleBtn) {
-      const alts = (payload.suggestions || [])
-        .filter((s) => s && s.toLowerCase() !== payload.bestName.toLowerCase())
-        .slice(0, 3);
-      suggestionsWrap.innerHTML = '';
-      suggestionsWrap.classList.add('is-hidden');
-      toggleBtn.dataset.expanded = '0';
-
-      if (alts.length > 0) {
-        toggleBtn.textContent = `Inne nazwy (${alts.length}) ▾`;
-        toggleBtn.classList.remove('is-hidden');
-        for (const alt of alts) {
-          const chip = document.createElement('button');
-          chip.type = 'button';
-          chip.className = 'vinted-lens-suggestion';
-          chip.textContent = alt;
-          chip.title = 'Użyj tej nazwy';
-          chip.addEventListener('click', (e) => {
-            e.preventDefault();
-            e.stopPropagation();
-            if (inputEl) {
-              inputEl.value = alt;
-              inputEl.dataset.userEdited = '1';
-              inputEl.dataset.fromLens = '1';
-              suggestionsWrap.classList.add('is-hidden');
-              toggleBtn.dataset.expanded = '0';
-              toggleBtn.textContent = `Inne nazwy (${alts.length}) ▾`;
-              requestPriceEstimates(bar, alt, false);
-            }
-          });
-          suggestionsWrap.appendChild(chip);
-        }
-      } else {
-        toggleBtn.classList.add('is-hidden');
-      }
-    }
+    const allNames = [payload.bestName, ...(payload.suggestions || [])].slice(0, 5);
+    renderNameDropdown(bar, allNames, payload.bestName);
 
     requestPriceEstimates(bar, payload.bestName, false);
   }
@@ -587,7 +622,7 @@
     }
 
     const inputEl = bar.querySelector('.vinted-price-bar__input');
-    const sourceBadge = bar.querySelector('.vinted-price-bar__source');
+    const statusChip = bar.querySelector('.vinted-price-bar__status');
     if (inputEl && (inputEl.value.trim() || inputEl.dataset.userEdited === '1')) {
       bar.dataset.autoIdentifyStarted = '1';
       return;
@@ -602,10 +637,10 @@
     if (inputEl) {
       inputEl.placeholder = 'Czytam nazwę…';
     }
-    if (sourceBadge) {
-      sourceBadge.textContent = 'Czytam nazwę…';
-      sourceBadge.classList.remove('is-hidden');
-      sourceBadge.classList.add('is-loading');
+    if (statusChip) {
+      statusChip.textContent = 'Czytam nazwę…';
+      statusChip.classList.remove('is-hidden');
+      statusChip.classList.add('is-loading');
     }
 
     try {
@@ -623,9 +658,9 @@
           if (response && response.ok && response.cached && response.cached.bestName) {
             applyLensIdentificationToBar(bar, response.cached);
           } else if (!response || !response.ok) {
-            if (sourceBadge) {
-              sourceBadge.classList.add('is-hidden');
-              sourceBadge.classList.remove('is-loading');
+            if (statusChip) {
+              statusChip.classList.add('is-hidden');
+              statusChip.classList.remove('is-loading');
             }
             if (inputEl && !inputEl.value) {
               inputEl.placeholder = 'Kliknij ikonę aparatu na zdjęciu lub wpisz nazwę...';
@@ -634,9 +669,9 @@
         }
       );
     } catch {
-      if (sourceBadge) {
-        sourceBadge.classList.add('is-hidden');
-        sourceBadge.classList.remove('is-loading');
+      if (statusChip) {
+        statusChip.classList.add('is-hidden');
+        statusChip.classList.remove('is-loading');
       }
     }
   }
@@ -951,6 +986,7 @@
           Sprawdź ceny na innych portalach
         </span>
         <div class="vinted-price-bar__actions">
+          <span class="vinted-price-bar__status is-hidden"></span>
           <button type="button" class="vinted-price-bar__calc" title="Przelicz średnie ceny w PLN dla wpisanej nazwy">Policz</button>
           <button type="button" class="vinted-price-bar__reset" title="Wpisz tytuł z ogłoszenia Vinted">↺</button>
         </div>
@@ -962,14 +998,15 @@
           placeholder="Czytam nazwę…"
           aria-label="Angielska nazwa przedmiotu do sprawdzenia cen"
         />
-        <button type="button" class="vinted-price-bar__clear" title="Wyczyść pole" aria-label="Wyczyść pole">×</button>
-      </div>
-      <div class="vinted-price-bar__meta-row">
-        <div class="vinted-price-bar__status-line">
-          <span class="vinted-price-bar__source is-hidden"></span>
-          <button type="button" class="vinted-price-bar__sugg-toggle is-hidden" data-expanded="0"></button>
+        <div class="vinted-price-bar__input-controls">
+          <button type="button" class="vinted-price-bar__clear" title="Wyczyść pole" aria-label="Wyczyść pole">×</button>
+          <button type="button" class="vinted-price-bar__dropdown-btn is-hidden" title="Wybierz inną rozpoznaną nazwę" aria-label="Wybierz inną nazwę" aria-expanded="false">
+            <svg viewBox="0 0 20 20" width="14" height="14" aria-hidden="true">
+              <path d="M5.5 7.75 10 12.25l4.5-4.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+            </svg>
+          </button>
         </div>
-        <div class="vinted-price-bar__suggestions is-hidden"></div>
+        <div class="vinted-price-bar__dropdown-menu is-hidden" role="listbox"></div>
       </div>
       <div class="vinted-price-bar__pills"></div>
       <div class="vinted-price-bar__summary is-empty"></div>
@@ -979,19 +1016,22 @@
     const clearBtn = bar.querySelector('.vinted-price-bar__clear');
     const resetBtn = bar.querySelector('.vinted-price-bar__reset');
     const calcBtn = bar.querySelector('.vinted-price-bar__calc');
-    const sourceBadge = bar.querySelector('.vinted-price-bar__source');
-    const toggleBtn = bar.querySelector('.vinted-price-bar__sugg-toggle');
-    const suggestionsWrap = bar.querySelector('.vinted-price-bar__suggestions');
+    const statusChip = bar.querySelector('.vinted-price-bar__status');
+    const dropdownBtn = bar.querySelector('.vinted-price-bar__dropdown-btn');
+    const dropdownMenu = bar.querySelector('.vinted-price-bar__dropdown-menu');
     const pillsWrap = bar.querySelector('.vinted-price-bar__pills');
 
-    toggleBtn.addEventListener('click', (e) => {
+    const closeDropdown = () => {
+      dropdownMenu.classList.add('is-hidden');
+      dropdownBtn.setAttribute('aria-expanded', 'false');
+    };
+
+    dropdownBtn.addEventListener('click', (e) => {
       e.preventDefault();
       e.stopPropagation();
-      const count = suggestionsWrap.children.length;
-      const isExpanded = toggleBtn.dataset.expanded === '1';
-      toggleBtn.dataset.expanded = isExpanded ? '0' : '1';
-      suggestionsWrap.classList.toggle('is-hidden', isExpanded);
-      toggleBtn.textContent = isExpanded ? `Inne nazwy (${count}) ▾` : `Ukryj inne ▴`;
+      const willOpen = dropdownMenu.classList.contains('is-hidden');
+      dropdownMenu.classList.toggle('is-hidden', !willOpen);
+      dropdownBtn.setAttribute('aria-expanded', willOpen ? 'true' : 'false');
     });
 
     inputEl.value = '';
@@ -999,6 +1039,7 @@
 
     inputEl.addEventListener('input', () => {
       inputEl.dataset.userEdited = '1';
+      closeDropdown();
       clearTimeout(priceInputDebounce);
       priceInputDebounce = setTimeout(() => {
         if (bar.isConnected) {
@@ -1008,8 +1049,13 @@
     });
 
     inputEl.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') {
+        closeDropdown();
+        return;
+      }
       if (e.key === 'Enter') {
         e.preventDefault();
+        closeDropdown();
         const firstPill = pillsWrap.querySelector('.vinted-price-pill');
         const q = cleanText(inputEl.value) || extractItemQuery();
         if (firstPill && q) {
@@ -1023,15 +1069,8 @@
       e.stopPropagation();
       inputEl.value = '';
       inputEl.dataset.userEdited = '1';
-      if (sourceBadge) sourceBadge.classList.add('is-hidden');
-      if (toggleBtn) {
-        toggleBtn.classList.add('is-hidden');
-        toggleBtn.dataset.expanded = '0';
-      }
-      if (suggestionsWrap) {
-        suggestionsWrap.innerHTML = '';
-        suggestionsWrap.classList.add('is-hidden');
-      }
+      closeDropdown();
+      if (statusChip) statusChip.classList.add('is-hidden');
       applyPriceBadgesToBar(bar, '');
       inputEl.focus();
     });
@@ -1042,7 +1081,8 @@
       const fresh = extractItemQuery() || bar.dataset.detectedQuery || '';
       inputEl.value = fresh;
       inputEl.dataset.userEdited = '1';
-      if (sourceBadge) sourceBadge.classList.add('is-hidden');
+      closeDropdown();
+      if (statusChip) statusChip.classList.add('is-hidden');
       requestPriceEstimates(bar, fresh, false);
       inputEl.focus();
     });
@@ -1232,6 +1272,14 @@
     document.addEventListener(
       'pointerdown',
       (e) => {
+        if (e.target instanceof Element && !e.target.closest('.vinted-price-bar__input-wrap')) {
+          document.querySelectorAll('.vinted-price-bar__dropdown-menu').forEach((menu) => {
+            menu.classList.add('is-hidden');
+          });
+          document.querySelectorAll('.vinted-price-bar__dropdown-btn').forEach((btn) => {
+            btn.setAttribute('aria-expanded', 'false');
+          });
+        }
         if (
           e.target instanceof Element &&
           (e.target.closest(`[${BTN_ATTR}="1"]`) || e.target.closest(`[${PRICE_BAR_ATTR}="1"]`))
@@ -1272,11 +1320,11 @@
     if (message.type === 'LENS_IDENTIFY_FAILED') {
       const bar = document.querySelector(`[${PRICE_BAR_ATTR}="1"]`);
       if (bar && (!message.itemPath || bar.dataset.itemPath === message.itemPath)) {
-        const sourceBadge = bar.querySelector('.vinted-price-bar__source');
+        const statusChip = bar.querySelector('.vinted-price-bar__status');
         const inputEl = bar.querySelector('.vinted-price-bar__input');
-        if (sourceBadge) {
-          sourceBadge.classList.add('is-hidden');
-          sourceBadge.classList.remove('is-loading');
+        if (statusChip) {
+          statusChip.classList.add('is-hidden');
+          statusChip.classList.remove('is-loading');
         }
         if (inputEl && !inputEl.value) {
           inputEl.placeholder = 'Kliknij ikonę aparatu na zdjęciu lub wpisz nazwę...';
