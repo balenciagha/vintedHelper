@@ -116,8 +116,9 @@ html.vinted-lens--disabled .vinted-price-bar {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  font-size: 12px;
-  font-weight: 700;
+  min-width: 0;
+  font-size: 12.5px;
+  font-weight: 400;
   color: #007782;
   letter-spacing: 0.01em;
 }
@@ -130,19 +131,23 @@ html.vinted-lens--disabled .vinted-price-bar {
 .vinted-price-bar__actions {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  gap: 6px;
+  flex-shrink: 0;
 }
 
 .vinted-price-bar__status {
   display: inline-flex;
   align-items: center;
-  height: 22px;
-  padding: 0 7px;
+  height: 24px;
+  padding: 0 9px;
   border-radius: 999px;
   background: #e6f4f5;
   color: #006670;
   font-size: 11px;
-  font-weight: 600;
+  font-weight: 400;
+  line-height: 1;
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .vinted-price-bar__status.is-hidden {
@@ -345,7 +350,7 @@ html.vinted-lens--disabled .vinted-price-bar {
   border: 1px solid transparent;
   border-radius: 999px;
   font-size: 12px;
-  font-weight: 600;
+  font-weight: 400;
   line-height: 1;
   cursor: pointer;
   transition: transform 0.12s ease, filter 0.12s ease, box-shadow 0.12s ease;
@@ -421,88 +426,21 @@ html.vinted-lens--disabled .vinted-price-bar {
   color: #c92a2a;
 }
 
-/* Enlarged inline Vinted item prices: "(349,00 zł) 369,35 zł łącznie z opłatą Vinted" */
-.vinted-helper-price-row {
-  display: flex !important;
-  flex-direction: row !important;
-  flex-wrap: wrap !important;
-  align-items: baseline !important;
-  column-gap: 6px !important;
-  row-gap: 4px !important;
-}
-
-.vinted-helper-price-row.vinted-helper-price-row--nowrap {
-  flex-wrap: nowrap !important;
-}
-
-.vinted-helper-price-row > .vinted-helper-price-inline-item {
-  flex: 0 1 auto !important;
-  width: auto !important;
-  min-width: 0 !important;
-  margin: 0 !important;
-  padding-top: 0 !important;
-  padding-bottom: 0 !important;
-  display: inline-flex !important;
-  align-items: baseline !important;
-}
-
-.vinted-helper-price-row > .vinted-helper-price-inline-item > * {
-  width: auto !important;
-}
-
-.vinted-helper-price-row > :not(.vinted-helper-price-inline-item) {
-  flex: 1 0 100% !important;
-}
-
-.vinted-helper-price-base {
-  display: inline-flex !important;
-  align-items: baseline !important;
-  white-space: nowrap !important;
-  flex-shrink: 0 !important;
-}
-
-.vinted-helper-price-base::before {
-  content: "(";
-  font-weight: 400 !important;
-}
-
-.vinted-helper-price-base::after {
-  content: ")";
-  font-weight: 400 !important;
-}
-
+/* Enlarged Vinted item prices + deal color indicator */
 .vinted-helper-price-base,
-.vinted-helper-price-base *:not(svg):not(path):not(.vinted-helper-price-num) {
-  font-size: 14.5px !important;
-  font-weight: 400 !important;
+.vinted-helper-price-base *:not(svg):not(path) {
+  font-size: 19px !important;
+  font-weight: 700 !important;
   line-height: 1.25 !important;
   transition: color 0.18s ease;
-}
-
-.vinted-helper-price-fee {
-  display: inline-flex !important;
-  align-items: baseline !important;
-  white-space: nowrap !important;
-  min-width: 0 !important;
 }
 
 .vinted-helper-price-fee,
-.vinted-helper-price-fee *:not(svg):not(path):not(.vinted-helper-price-num) {
-  font-size: 14px !important;
-  font-weight: 400 !important;
-  line-height: 1.25 !important;
-  white-space: nowrap !important;
+.vinted-helper-price-fee *:not(svg):not(path) {
+  font-size: 21px !important;
+  font-weight: 800 !important;
+  line-height: 1.28 !important;
   transition: color 0.18s ease;
-}
-
-.vinted-helper-price-base .vinted-helper-price-num {
-  font-size: 15.5px !important;
-  font-weight: 700 !important;
-}
-
-.vinted-helper-price-fee .vinted-helper-price-num {
-  font-size: 17.5px !important;
-  font-weight: 700 !important;
 }
 
 .vinted-helper-price--good,
