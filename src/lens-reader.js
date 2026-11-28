@@ -335,18 +335,30 @@
       document.documentElement.appendChild(banner);
     }
 
+    chrome.storage.sync.get({ vintedDarkMode: false }, (stored) => {
+      banner.classList.toggle('is-dark', Boolean(stored && stored.vintedDarkMode));
+    });
+
     banner.innerHTML = `
-      <div class="vinted-portal-banner__top">
-        <span class="vinted-portal-banner__badge">Vinted Lens</span>
-        <strong class="vinted-portal-banner__avg">✓ Wpisano na Vinted</strong>
+      <div class="vinted-portal-banner__header">
+        <div class="vinted-portal-banner__brand">
+          <span class="vinted-portal-banner__icon">
+            <svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true">
+              <rect width="20" height="20" rx="5" fill="#007782"/>
+              <path d="M5.5 10.4 8.4 13.3 14.7 7" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+            </svg>
+          </span>
+          <span class="vinted-portal-banner__portal-name">Vinted Helper</span>
+          <span class="vinted-portal-banner__count">✓ Wpisano</span>
+        </div>
         <button type="button" class="vinted-portal-banner__close" title="Zamknij" aria-label="Zamknij">×</button>
       </div>
-      <div class="vinted-portal-banner__meta"></div>
+      <div class="vinted-portal-banner__detected-name"></div>
     `;
 
-    const meta = banner.querySelector('.vinted-portal-banner__meta');
-    if (meta) {
-      meta.textContent = bestName;
+    const nameBox = banner.querySelector('.vinted-portal-banner__detected-name');
+    if (nameBox) {
+      nameBox.textContent = bestName;
     }
 
     const closeBtn = banner.querySelector('.vinted-portal-banner__close');

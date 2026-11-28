@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Vinted Google Lens Helper",
-  "version": "1.5.0",
+  "version": "1.5.1",
   "description": "Rozpoznawaj rzeczy z Vinted po zdjęciu w Google Lens (EN), automatycznie wpisuj angielską nazwę i sprawdzaj średnie ceny na eBay, Grailed, Depop i Vestiaire.",
   "permissions": [
     "storage",

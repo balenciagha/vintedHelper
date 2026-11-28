@@ -5,6 +5,7 @@
   window.__vintedPortalReaderInitialized = true;
 
   const {
+    PRICE_PORTALS,
     DEFAULT_SETTINGS,
     normalizeSettings,
     parsePriceText,
@@ -237,15 +238,35 @@
       document.documentElement.appendChild(banner);
     }
 
+    banner.classList.toggle('is-dark', Boolean(settings.vintedDarkMode));
+
+    const portalMeta = PRICE_PORTALS.find((p) => p.id === ctx.portalId);
+    const iconHtml = portalMeta && portalMeta.iconSvg ? portalMeta.iconSvg : '';
+    const minStr = Math.round(stats.min).toLocaleString('pl-PL');
+    const maxStr = Math.round(stats.max).toLocaleString('pl-PL');
+
     banner.innerHTML = `
-      <div class="vinted-portal-banner__top">
-        <span class="vinted-portal-banner__badge">${ctx.label}</span>
-        <strong class="vinted-portal-banner__avg">Śr. ~${formatPln(stats.average)}</strong>
+      <div class="vinted-portal-banner__header">
+        <div class="vinted-portal-banner__brand">
+          <span class="vinted-portal-banner__icon">${iconHtml}</span>
+          <span class="vinted-portal-banner__portal-name">${ctx.label}</span>
+          <span class="vinted-portal-banner__count">${stats.count} ofert</span>
+        </div>
         <button type="button" class="vinted-portal-banner__close" title="Zamknij podsumowanie" aria-label="Zamknij">×</button>
       </div>
-      <div class="vinted-portal-banner__meta">
-        Mediana: <strong>${formatPln(stats.median)}</strong> •
-        Zakres: ${formatPln(stats.min)}–${formatPln(stats.max)} (${stats.count} ofert)
+      <div class="vinted-portal-banner__hero">
+        <span class="vinted-portal-banner__hero-label">Średnia rynkowa</span>
+        <strong class="vinted-portal-banner__avg">~${formatPln(stats.average)}</strong>
+      </div>
+      <div class="vinted-portal-banner__stats">
+        <div class="vinted-portal-banner__stat">
+          <span class="vinted-portal-banner__stat-label">Mediana</span>
+          <span class="vinted-portal-banner__stat-value">${formatPln(stats.median)}</span>
+        </div>
+        <div class="vinted-portal-banner__stat">
+          <span class="vinted-portal-banner__stat-label">Zakres cen</span>
+          <span class="vinted-portal-banner__stat-value">${minStr}–${maxStr} zł</span>
+        </div>
       </div>
     `;
 

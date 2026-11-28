@@ -1,65 +1,211 @@
 .vinted-portal-banner {
   position: fixed;
-  right: 14px;
-  bottom: 14px;
+  right: 16px;
+  bottom: 16px;
   z-index: 2147483640;
-  max-width: 340px;
-  padding: 10px 12px;
-  border: 1px solid rgba(0, 119, 130, 0.35);
-  border-radius: 12px;
-  background: rgba(17, 24, 39, 0.94);
-  color: #ffffff;
+  width: 292px;
+  max-width: calc(100vw - 24px);
+  padding: 13px 14px 12px;
+  border: 1px solid #dfe5e8;
+  border-top: 3px solid #007782;
+  border-radius: 14px;
+  background: #ffffff;
+  color: #15191c;
   font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.28);
-  backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
+  box-shadow: 0 12px 32px rgba(21, 25, 28, 0.16), 0 2px 6px rgba(21, 25, 28, 0.06);
+  box-sizing: border-box;
   line-height: 1.35;
+  animation: vintedBannerIn 0.18s ease-out;
 }
 
-.vinted-portal-banner__top {
+.vinted-portal-banner * {
+  box-sizing: border-box;
+}
+
+@keyframes vintedBannerIn {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.vinted-portal-banner__header {
   display: flex;
   align-items: center;
+  justify-content: space-between;
   gap: 8px;
+  margin-bottom: 10px;
 }
 
-.vinted-portal-banner__badge {
+.vinted-portal-banner__brand {
   display: inline-flex;
   align-items: center;
-  padding: 2px 7px;
-  border-radius: 999px;
-  background: #007782;
-  color: #ffffff;
-  font-size: 11px;
-  font-weight: 700;
+  gap: 7px;
+  min-width: 0;
 }
 
-.vinted-portal-banner__avg {
-  font-size: 14px;
+.vinted-portal-banner__icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  flex-shrink: 0;
+}
+
+.vinted-portal-banner__icon svg {
+  display: block;
+  width: 18px;
+  height: 18px;
+}
+
+.vinted-portal-banner__portal-name {
+  font-size: 13px;
   font-weight: 700;
-  color: #7ee7d8;
-  margin-right: auto;
+  color: #15191c;
+  letter-spacing: -0.01em;
+}
+
+.vinted-portal-banner__count {
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: #e6f4f5;
+  color: #006670;
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
 }
 
 .vinted-portal-banner__close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
   border: none;
+  border-radius: 50%;
   background: transparent;
-  color: rgba(255, 255, 255, 0.72);
+  color: #6b7780;
   font-size: 18px;
   line-height: 1;
-  padding: 0 2px;
   cursor: pointer;
+  flex-shrink: 0;
+  transition: background-color 0.14s ease, color 0.14s ease;
 }
 
 .vinted-portal-banner__close:hover {
+  background: #eef2f4;
+  color: #15191c;
+}
+
+.vinted-portal-banner__hero {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.vinted-portal-banner__hero-label {
+  font-size: 12px;
+  font-weight: 500;
+  color: #5a656d;
+}
+
+.vinted-portal-banner__avg {
+  font-size: 20px;
+  font-weight: 800;
+  color: #007782;
+  letter-spacing: -0.02em;
+}
+
+.vinted-portal-banner__stats {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: #f5f7f8;
+  border: 1px solid #e9eef0;
+}
+
+.vinted-portal-banner__stat {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.vinted-portal-banner__stat-label {
+  font-size: 10.5px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  color: #6b7780;
+}
+
+.vinted-portal-banner__stat-value {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: #15191c;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.vinted-portal-banner__detected-name {
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: #f5f7f8;
+  border: 1px solid #e9eef0;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: #15191c;
+  line-height: 1.35;
+}
+
+/* Dark mode variant matching Vinted Dark Mode */
+.vinted-portal-banner.is-dark {
+  background: #1a2025;
+  border-color: #2f3a43;
+  border-top-color: #1da5b1;
+  color: #edf2f5;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+}
+
+.vinted-portal-banner.is-dark .vinted-portal-banner__portal-name,
+.vinted-portal-banner.is-dark .vinted-portal-banner__stat-value,
+.vinted-portal-banner.is-dark .vinted-portal-banner__detected-name {
+  color: #edf2f5;
+}
+
+.vinted-portal-banner.is-dark .vinted-portal-banner__hero-label,
+.vinted-portal-banner.is-dark .vinted-portal-banner__stat-label,
+.vinted-portal-banner.is-dark .vinted-portal-banner__close {
+  color: #97a6b2;
+}
+
+.vinted-portal-banner.is-dark .vinted-portal-banner__close:hover {
+  background: #273139;
   color: #ffffff;
 }
 
-.vinted-portal-banner__meta {
-  margin-top: 5px;
-  font-size: 11.5px;
-  color: rgba(255, 255, 255, 0.85);
+.vinted-portal-banner.is-dark .vinted-portal-banner__count {
+  background: #14363a;
+  color: #7ee7ef;
 }
 
-.vinted-portal-banner__meta strong {
-  color: #ffffff;
+.vinted-portal-banner.is-dark .vinted-portal-banner__avg {
+  color: #46c8d3;
+}
+
+.vinted-portal-banner.is-dark .vinted-portal-banner__stats,
+.vinted-portal-banner.is-dark .vinted-portal-banner__detected-name {
+  background: #12171b;
+  border-color: #28333c;
 }
