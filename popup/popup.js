@@ -20,6 +20,10 @@
     autoFetchRow: document.getElementById('auto-fetch-row'),
     autoFetchPrices: document.getElementById('autoFetchPrices'),
     portalChips: document.getElementById('portal-chips'),
+    badgePortals: document.getElementById('badge-portals'),
+    badgeMode: document.getElementById('badge-mode'),
+    badgeLang: document.getElementById('badge-lang'),
+    accordions: Array.from(document.querySelectorAll('details.accordion[data-group="settings"]')),
     status: document.getElementById('status')
   };
 
@@ -61,6 +65,33 @@
     }, 1400);
   }
 
+  function updateCategoryBadges(settings) {
+    if (els.badgePortals) {
+      if (!settings.showPriceBar) {
+        els.badgePortals.textContent = 'Wył.';
+      } else {
+        const activeCount = PRICE_PORTALS.filter((p) => settings.enabledPortals[p.id] !== false).length;
+        els.badgePortals.textContent = `${activeCount}/${PRICE_PORTALS.length}`;
+      }
+    }
+    if (els.badgeMode) {
+      const modeMap = {
+        popup: 'Popup',
+        'tab-active': 'Karta',
+        'tab-background': 'W tle'
+      };
+      els.badgeMode.textContent = modeMap[settings.openMode] || 'Popup';
+    }
+    if (els.badgeLang) {
+      const langMap = {
+        en: 'EN / US',
+        pl: 'PL',
+        auto: 'Auto'
+      };
+      els.badgeLang.textContent = langMap[settings.lensLanguage] || 'EN / US';
+    }
+  }
+
   function updateVisibilityStates(settings) {
     document.body.classList.toggle('is-dark', Boolean(settings.vintedDarkMode));
     els.settingsBody.classList.toggle('is-disabled', !settings.enabled);
@@ -68,6 +99,7 @@
     els.portalChips.classList.toggle('is-hidden', !settings.showPriceBar);
     els.autoIdentifyRow.style.display = settings.showPriceBar ? '' : 'none';
     els.autoFetchRow.style.display = settings.showPriceBar ? '' : 'none';
+    updateCategoryBadges(settings);
   }
 
   function render(settings) {
@@ -128,6 +160,18 @@
   }
 
   buildPortalChips();
+
+  // Keep only one accordion category open at a time so the popup stays compact
+  els.accordions.forEach((details) => {
+    details.addEventListener('toggle', () => {
+      if (!details.open) return;
+      els.accordions.forEach((other) => {
+        if (other !== details && other.open) {
+          other.open = false;
+        }
+      });
+    });
+  });
 
   chrome.storage.sync.get(DEFAULT_SETTINGS, (stored) => {
     render(normalizeSettings(stored));
