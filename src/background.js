@@ -219,14 +219,23 @@ function stripTags(html) {
   return decodeHtmlEntities(html.replace(/<[^>]+>/g, ' ')).replace(/\s+/g, ' ').trim();
 }
 
-function extractEbayPricesFromHtml(html) {
+function extractEbayPricesFromHtml(html, finalUrl = '') {
   if (!html || typeof html !== 'string') {
-    return { blocked: false, prices: [] };
+    return { status: 'empty', prices: [] };
+  }
+
+  // Detect eBay's login wall (e.g., LH_Sold=1 requires signing in to eBay)
+  if (
+    /signin\.ebay\./i.test(finalUrl) ||
+    /<title[^>]*>[^<]*Sign in or Register/i.test(html) ||
+    /id="signin-form"/i.test(html)
+  ) {
+    return { status: 'login_required', prices: [] };
   }
 
   // Respect anti-bot / human-verification pages without bypassing
-  if (/Pardon Our Interruption|splashui\/challenge|captcha/i.test(html)) {
-    return { blocked: true, prices: [] };
+  if (/Pardon Our Interruption|splashui\/challenge|Checking your browser|captcha/i.test(html)) {
+    return { status: 'blocked', prices: [] };
   }
 
   // Narrow down to main results list and stop before "Results matching fewer words"
@@ -251,7 +260,7 @@ function extractEbayPricesFromHtml(html) {
     if (!raw) {
       continue;
     }
-    const parsed = parsePriceText(raw, 'USD');
+    const parsed = parsePriceText(raw, 'USD', true);
     if (!parsed) {
       continue;
     }
@@ -268,7 +277,7 @@ function extractEbayPricesFromHtml(html) {
     prices.push(parsed);
   }
 
-  return { blocked: false, prices };
+  return { status: prices.length > 0 ? 'ok' : 'empty', prices };
 }
 
 async function convertParsedPricesToStats(parsedPrices) {
@@ -307,19 +316,17 @@ async function fetchEbayPortalStats(portalId, query, force = false) {
   try {
     const resp = await fetch(url, {
       method: 'GET',
-      credentials: 'omit',
-      headers: {
-        Accept: 'text/html,application/xhtml+xml'
-      }
+      credentials: 'include',
+      redirect: 'follow'
     });
     if (!resp.ok) {
       return { status: 'unavailable', updatedAt: Date.now() };
     }
 
     const html = await resp.text();
-    const extracted = extractEbayPricesFromHtml(html);
-    if (extracted.blocked) {
-      const entry = { status: 'blocked', updatedAt: Date.now() };
+    const extracted = extractEbayPricesFromHtml(html, resp.url || url);
+    if (extracted.status === 'login_required' || extracted.status === 'blocked') {
+      const entry = { status: extracted.status, updatedAt: Date.now() };
       await savePriceCacheEntry(portalId, query, entry);
       return entry;
     }
@@ -768,6 +775,9 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   }
 
   if (message.type === 'VINTED_RETURNED') {
+    if (sender && sender.tab && typeof sender.tab.id === 'number') {
+      registerVintedTab(sender.tab.id).catch(() => {});
+    }
     const senderWindowId = sender && sender.tab ? sender.tab.windowId : undefined;
     scheduleAutoClose(senderWindowId);
     sendResponse({ ok: true });

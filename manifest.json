@@ -1,14 +1,16 @@
 {
   "manifest_version": 3,
   "name": "Vinted Google Lens Helper",
-  "version": "1.2.0",
+  "version": "1.2.1",
   "description": "Wyszukuj rzeczy z Vinted w Google Lens oraz sprawdzaj średnie ceny w PLN na eBay (aktywne i sprzedane), Grailed, Depop i Vestiaire Collective.",
   "permissions": [
     "storage",
     "contextMenus"
   ],
   "host_permissions": [
-    "https://www.ebay.com/*",
+    "https://*.ebay.com/*",
+    "https://*.ebay.pl/*",
+    "https://*.ebay.de/*",
     "https://api.nbp.pl/*"
   ],
   "icons": {
@@ -67,10 +69,12 @@
     },
     {
       "matches": [
-        "https://www.ebay.com/sch/*",
+        "https://*.ebay.com/sch/*",
+        "https://*.ebay.pl/sch/*",
+        "https://*.ebay.de/sch/*",
+        "https://*.ebay.co.uk/sch/*",
         "https://www.grailed.com/shop*",
         "https://www.depop.com/search*",
-        "https://www.vestiairecollective.com/search*",
         "https://*.vestiairecollective.com/search*"
       ],
       "js": [

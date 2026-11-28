@@ -214,22 +214,30 @@
     return Number.isFinite(value) && value > 1 && value < 250000 ? value : null;
   }
 
-  function parsePriceText(rawText, defaultCurrency = 'USD') {
+  function parsePriceText(rawText, defaultCurrency = 'USD', requireCurrency = false) {
     if (typeof rawText !== 'string') {
       return null;
     }
     const compact = rawText.replace(/\s+/g, ' ').trim();
-    if (!compact || /shipping|dostawa|wysyłka|free/i.test(compact)) {
+    if (
+      !compact ||
+      compact.length > 48 ||
+      /shipping|dostawa|wysyłka|free|%|off\b|size\b|rozmiar/i.test(compact)
+    ) {
       return null;
     }
 
-    const currency = detectCurrency(compact) || defaultCurrency;
+    const detected = detectCurrency(compact);
+    if (requireCurrency && !detected) {
+      return null;
+    }
+
+    const currency = detected || defaultCurrency;
     const matches = compact.match(/\d[\d\s\u00A0\u202F.,]*/g);
     if (!matches || matches.length === 0) {
       return null;
     }
 
-    // If range (e.g. "$100.00 to $140.00"), take average of the two endpoints
     const nums = matches
       .slice(0, 2)
       .map(parseNumericAmount)

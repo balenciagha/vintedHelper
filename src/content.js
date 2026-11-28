@@ -566,24 +566,49 @@
     }
 
     const validEntries = [];
+    let needsEbayLogin = false;
+    let wasBlocked = false;
+
     for (const portal of portals) {
       const stats = localPriceStats.get(getStatsCacheKey(portal.id, query));
-      if (stats && stats.status === 'ok' && typeof stats.average === 'number') {
+      if (!stats) {
+        continue;
+      }
+      if (stats.status === 'ok' && typeof stats.average === 'number') {
         validEntries.push({ portal, stats });
+      } else if (stats.status === 'login_required' && portal.id === 'ebaySold') {
+        needsEbayLogin = true;
+      } else if (stats.status === 'blocked') {
+        wasBlocked = true;
       }
     }
 
-    if (validEntries.length === 0) {
-      summaryEl.textContent = '';
-      summaryEl.classList.add('is-empty');
+    if (validEntries.length > 0) {
+      const primary = validEntries[0];
+      const suffix = needsEbayLogin ? ' • eBay Sold wymaga zalogowania na ebay.com' : '';
+      summaryEl.classList.remove('is-empty');
+      summaryEl.textContent =
+        `${primary.portal.label}: śr. ~${formatPln(primary.stats.average)} ` +
+        `(mediana ${formatPln(primary.stats.median)}, zakres ${formatPln(primary.stats.min)}–${formatPln(primary.stats.max)}, ${primary.stats.count} ofert)${suffix}`;
       return;
     }
 
-    const primary = validEntries[0];
-    summaryEl.classList.remove('is-empty');
-    summaryEl.textContent =
-      `${primary.portal.label}: śr. ~${formatPln(primary.stats.average)} ` +
-      `(mediana ${formatPln(primary.stats.median)}, zakres ${formatPln(primary.stats.min)}–${formatPln(primary.stats.max)}, ${primary.stats.count} ofert)`;
+    if (needsEbayLogin) {
+      summaryEl.classList.remove('is-empty');
+      summaryEl.textContent =
+        'eBay Sold wymaga zalogowania na darmowe konto eBay w Brave — kliknij dowolny portal, aby policzyć średnią w PLN na żywo.';
+      return;
+    }
+
+    if (wasBlocked) {
+      summaryEl.classList.remove('is-empty');
+      summaryEl.textContent =
+        'eBay ograniczył podgląd w tle — kliknij portal, aby otworzyć oferty i policzyć średnią w PLN na żywo.';
+      return;
+    }
+
+    summaryEl.textContent = '';
+    summaryEl.classList.add('is-empty');
   }
 
   function applyPriceBadgesToBar(bar, query, loadingPortalIds = new Set()) {
@@ -614,6 +639,10 @@
         priceSpan.textContent = '…';
         priceSpan.className = 'vinted-price-pill__price is-loading';
         pill.title = `${portal.title} (pobieranie średniej ceny...)`;
+      } else if (stats && stats.status === 'login_required') {
+        priceSpan.textContent = 'zaloguj';
+        priceSpan.className = 'vinted-price-pill__price is-visible';
+        pill.title = 'eBay wymaga zalogowania w Brave, aby oglądać oferty Sold';
       } else {
         priceSpan.textContent = '';
         priceSpan.className = 'vinted-price-pill__price';

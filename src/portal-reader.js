@@ -17,14 +17,21 @@
     const host = location.hostname.toLowerCase();
     const params = new URLSearchParams(location.search);
 
-    if (host.includes('ebay.com')) {
+    if (/(^|\.)ebay\.(com|pl|de|co\.uk|fr|it|es)$/i.test(host)) {
       const query = (params.get('_nkw') || '').trim();
       const isSold = params.get('LH_Sold') === '1';
+      const defaultCurrency = host.endsWith('.pl')
+        ? 'PLN'
+        : host.endsWith('.co.uk')
+          ? 'GBP'
+          : host.endsWith('.com')
+            ? 'USD'
+            : 'EUR';
       return {
         portalId: isSold ? 'ebaySold' : 'ebay',
         label: isSold ? 'eBay Sold' : 'eBay',
         query,
-        defaultCurrency: 'USD'
+        defaultCurrency
       };
     }
 
@@ -64,7 +71,9 @@
 
   function isStrikethrough(el) {
     if (!el) return false;
-    if (el.closest('del, s, strike')) return true;
+    if (el.closest('del, s, strike, [class*="STRIKETHROUGH"], [class*="original-price" i]')) {
+      return true;
+    }
     try {
       const style = window.getComputedStyle(el);
       if (style && style.textDecorationLine && style.textDecorationLine.includes('line-through')) {
@@ -76,18 +85,27 @@
     return false;
   }
 
+  function getDirectPriceText(el) {
+    const text = (el.textContent || '').replace(/\s+/g, ' ').trim();
+    if (!text || text.length > 42) {
+      return '';
+    }
+    return text;
+  }
+
   function extractPriceFromCard(card, priceSelectors, defaultCurrency) {
     for (const selector of priceSelectors) {
       const candidates = card.querySelectorAll(selector);
       for (const el of candidates) {
-        if (isStrikethrough(el)) {
+        if (el.children.length > 2 || isStrikethrough(el)) {
           continue;
         }
-        const text = (el.textContent || '').replace(/\s+/g, ' ').trim();
-        if (!text || text.length > 40) {
+        const text = getDirectPriceText(el);
+        if (!text) {
           continue;
         }
-        const parsed = parsePriceText(text, defaultCurrency);
+        // Strictly require a visible currency symbol/code so sizes/models are never misread
+        const parsed = parsePriceText(text, defaultCurrency, true);
         if (parsed) {
           return parsed;
         }
@@ -96,47 +114,62 @@
     return null;
   }
 
-  function collectPortalPrices(ctx) {
+  function collectEbayPrices(ctx) {
     const results = [];
+    const container = document.querySelector('.srp-results, #srp-river-results') || document;
+    const cards = container.querySelectorAll('li.s-item, li.s-card, .s-item, .s-card');
+    const seen = new Set();
 
-    if (ctx.portalId === 'ebay' || ctx.portalId === 'ebaySold') {
-      const container = document.querySelector('.srp-results, #srp-river-results') || document;
-      const cards = container.querySelectorAll('.s-item, .s-card');
-      for (const card of cards) {
-        if (results.length >= 30) break;
-        const titleEl = card.querySelector('.s-item__title, .s-card__title');
-        const titleText = titleEl ? titleEl.textContent || '' : '';
-        if (/Shop on eBay/i.test(titleText)) continue;
-        const parsed = extractPriceFromCard(
-          card,
-          ['.s-item__price', '.s-card__price'],
-          ctx.defaultCurrency
-        );
-        if (parsed) results.push(parsed);
+    for (const card of cards) {
+      if (results.length >= 30) break;
+      if (seen.has(card)) continue;
+      seen.add(card);
+
+      const titleEl = card.querySelector('.s-item__title, .s-card__title, [role="heading"]');
+      const titleText = titleEl ? titleEl.textContent || '' : '';
+      if (/Shop on eBay/i.test(titleText)) continue;
+
+      const parsed = extractPriceFromCard(
+        card,
+        ['.s-item__price', '.s-card__price', '[class*="s-item__price"]', '[class*="s-card__price"]', 'span'],
+        ctx.defaultCurrency
+      );
+      if (parsed) {
+        results.push(parsed);
       }
-      return results;
     }
 
-    if (ctx.portalId === 'grailed') {
-      const cards = document.querySelectorAll(
-        '[class*="FeedItem"], [class*="feed-item"], [data-testid*="feed-item" i], a[href*="/listings/"]'
-      );
-      const seen = new Set();
-      for (const card of cards) {
+    if (results.length === 0) {
+      const directPrices = container.querySelectorAll('.s-item__price, .s-card__price');
+      for (const el of directPrices) {
         if (results.length >= 30) break;
-        const root = card.closest('[class*="FeedItem"], [class*="feed-item"], article, li') || card;
-        if (seen.has(root)) continue;
+        if (isStrikethrough(el)) continue;
+        const parsed = parsePriceText(getDirectPriceText(el), ctx.defaultCurrency, true);
+        if (parsed) results.push(parsed);
+      }
+    }
+
+    return results;
+  }
+
+  function collectPortalPrices(ctx) {
+    if (ctx.portalId === 'ebay' || ctx.portalId === 'ebaySold') {
+      return collectEbayPrices(ctx);
+    }
+
+    const results = [];
+    const seen = new Set();
+
+    if (ctx.portalId === 'grailed') {
+      const links = document.querySelectorAll('a[href*="/listings/"]');
+      for (const link of links) {
+        if (results.length >= 30) break;
+        const root = link.closest('[class*="FeedItem"], [class*="feed-item"], article, li') || link.parentElement || link;
+        if (!root || seen.has(root)) continue;
         seen.add(root);
         const parsed = extractPriceFromCard(
           root,
-          [
-            '[data-testid*="price" i]',
-            '[class*="Money"]',
-            '[class*="Price"]',
-            '[class*="price"]',
-            'span',
-            'p'
-          ],
+          ['[data-testid*="price" i]', '[class*="Money"]', '[class*="Price"]', '[class*="price"]', 'p', 'span'],
           ctx.defaultCurrency
         );
         if (parsed) results.push(parsed);
@@ -145,23 +178,15 @@
     }
 
     if (ctx.portalId === 'depop') {
-      const cards = document.querySelectorAll(
-        'li[class*="ProductCard"], [data-testid*="product" i], article, a[href*="/products/"]'
-      );
-      const seen = new Set();
-      for (const card of cards) {
+      const links = document.querySelectorAll('a[href*="/products/"]');
+      for (const link of links) {
         if (results.length >= 30) break;
-        const root = card.closest('li, article') || card;
-        if (seen.has(root)) continue;
+        const root = link.closest('li, article') || link.parentElement || link;
+        if (!root || seen.has(root)) continue;
         seen.add(root);
         const parsed = extractPriceFromCard(
           root,
-          [
-            '[aria-label*="Price" i]',
-            '[class*="price" i]',
-            'p',
-            'span'
-          ],
+          ['[aria-label*="Price" i]', '[class*="price" i]', 'p', 'span'],
           ctx.defaultCurrency
         );
         if (parsed) results.push(parsed);
@@ -171,22 +196,15 @@
 
     if (ctx.portalId === 'vestiaire') {
       const cards = document.querySelectorAll(
-        '[class*="product-card" i], [data-cy*="product" i], article, li'
+        '[class*="product-card" i], [data-cy*="product" i], main li, main article'
       );
-      const seen = new Set();
       for (const card of cards) {
         if (results.length >= 30) break;
-        if (seen.has(card)) continue;
-        if (!card.querySelector('img')) continue;
+        if (seen.has(card) || !card.querySelector('img')) continue;
         seen.add(card);
         const parsed = extractPriceFromCard(
           card,
-          [
-            '[class*="price" i]',
-            '[data-cy*="price" i]',
-            'span',
-            'p'
-          ],
+          ['[class*="price" i]', '[data-cy*="price" i]', 'span', 'p'],
           ctx.defaultCurrency
         );
         if (parsed) results.push(parsed);
@@ -275,17 +293,18 @@
     }
   }
 
-  function scheduleScan(delay = 500) {
+  function scheduleScan(delay = 350) {
     clearTimeout(scanTimer);
     scanTimer = setTimeout(runScan, delay);
   }
 
   function start() {
-    scheduleScan(600);
-    setTimeout(() => scheduleScan(0), 2200);
+    scheduleScan(250);
+    setTimeout(() => scheduleScan(0), 1100);
+    setTimeout(() => scheduleScan(0), 2600);
 
     const observer = new MutationObserver(() => {
-      scheduleScan(650);
+      scheduleScan(400);
     });
     observer.observe(document.documentElement, {
       childList: true,
