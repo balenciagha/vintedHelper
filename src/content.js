@@ -400,15 +400,47 @@
 
   function clearVintedPriceStyling() {
     document
-      .querySelectorAll('.vinted-helper-price-base, .vinted-helper-price-fee, .vinted-helper-price--good, .vinted-helper-price--expensive')
+      .querySelectorAll(
+        '.vinted-helper-price-row, .vinted-helper-price-inline-item, .vinted-helper-price-base, .vinted-helper-price-fee, .vinted-helper-price--good, .vinted-helper-price--expensive'
+      )
       .forEach((el) => {
         el.classList.remove(
+          'vinted-helper-price-row',
+          'vinted-helper-price-inline-item',
           'vinted-helper-price-base',
           'vinted-helper-price-fee',
           'vinted-helper-price--good',
           'vinted-helper-price--expensive'
         );
       });
+  }
+
+  function findLowestCommonAncestor(elA, elB) {
+    if (!elA || !elB) {
+      return null;
+    }
+    const ancestors = new Set();
+    let cur = elA.parentElement;
+    while (cur && cur !== document.body) {
+      ancestors.add(cur);
+      cur = cur.parentElement;
+    }
+    cur = elB.parentElement;
+    while (cur && cur !== document.body) {
+      if (ancestors.has(cur)) {
+        return cur;
+      }
+      cur = cur.parentElement;
+    }
+    return null;
+  }
+
+  function getDirectChildOf(ancestor, descendant) {
+    let cur = descendant;
+    while (cur && cur.parentElement && cur.parentElement !== ancestor) {
+      cur = cur.parentElement;
+    }
+    return cur && cur.parentElement === ancestor ? cur : null;
   }
 
   function findVintedItemPriceElements() {
@@ -489,6 +521,20 @@
     if (feeEl && feeEl !== baseEl) {
       feeEl.classList.add('vinted-helper-price-fee');
       targets.push(feeEl);
+
+      // Put "(base price) total price with fee" cleanly on one horizontal line
+      if (baseEl) {
+        const sharedRow = findLowestCommonAncestor(baseEl, feeEl);
+        if (sharedRow) {
+          const baseItem = getDirectChildOf(sharedRow, baseEl);
+          const feeItem = getDirectChildOf(sharedRow, feeEl);
+          if (baseItem && feeItem && baseItem !== feeItem) {
+            sharedRow.classList.add('vinted-helper-price-row');
+            baseItem.classList.add('vinted-helper-price-inline-item');
+            feeItem.classList.add('vinted-helper-price-inline-item');
+          }
+        }
+      }
     }
 
     for (const el of targets) {
