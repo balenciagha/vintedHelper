@@ -86,8 +86,12 @@ html.vinted-lens--disabled .vinted-price-bar {
   display: none !important;
 }
 
-/* Price comparison bar on item page */
+/* Price comparison bar on item page (static height — zero layout shift) */
 .vinted-price-bar {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  height: 196px;
   margin: 12px 0;
   padding: 11px 12px;
   border: 1px solid #dde4e8;
@@ -109,7 +113,9 @@ html.vinted-lens--disabled .vinted-price-bar {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  margin-bottom: 8px;
+  height: 24px;
+  margin-bottom: 9px;
+  flex-shrink: 0;
 }
 
 .vinted-price-bar__title {
@@ -155,7 +161,8 @@ html.vinted-lens--disabled .vinted-price-bar {
 }
 
 .vinted-price-bar__status.is-hidden,
-.vinted-price-bar__retry.is-hidden {
+.vinted-price-bar__retry.is-hidden,
+.vinted-price-bar__edit-btn.is-hidden {
   display: none;
 }
 
@@ -215,10 +222,18 @@ html.vinted-lens--disabled .vinted-price-bar {
 }
 
 .vinted-price-bar__input-wrap {
-  position: relative;
+  position: absolute;
+  top: 40px;
+  left: 10px;
+  right: 10px;
+  z-index: 40;
   display: flex;
   align-items: center;
-  margin-bottom: 9px;
+  padding: 6px;
+  border: 1px solid #d2dde3;
+  border-radius: 10px;
+  background: #ffffff;
+  box-shadow: 0 10px 26px rgba(21, 25, 28, 0.16), 0 2px 6px rgba(21, 25, 28, 0.06);
 }
 
 .vinted-price-bar__input-wrap.is-collapsed {
@@ -258,7 +273,7 @@ html.vinted-lens--disabled .vinted-price-bar {
 
 .vinted-price-bar__input-controls {
   position: absolute;
-  right: 5px;
+  right: 11px;
   display: inline-flex;
   align-items: center;
   gap: 2px;
@@ -366,7 +381,10 @@ html.vinted-lens--disabled .vinted-price-bar {
 .vinted-price-bar__pills {
   display: flex;
   flex-wrap: wrap;
+  align-content: flex-start;
   gap: 6px;
+  flex: 1 1 auto;
+  overflow: hidden;
 }
 
 .vinted-price-pill {
@@ -426,18 +444,28 @@ html.vinted-lens--disabled .vinted-price-bar {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   gap: 6px;
-  margin-top: 8px;
+  height: 30px;
+  margin-top: auto;
   padding-top: 7px;
   border-top: 1px dashed #dce4e8;
   font-size: 11.5px;
   color: #4a5760;
-  line-height: 1.35;
+  line-height: 1.25;
+  flex-shrink: 0;
+  overflow: hidden;
 }
 
-.vinted-price-bar__summary.is-empty {
-  display: none;
+.vinted-price-bar__summary.is-placeholder {
+  color: #84939e;
+}
+
+.vinted-price-bar__summary-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
 }
 
 .vinted-price-verdict {
@@ -566,6 +594,12 @@ html.vinted-lens--dark-mode .vinted-price-bar {
 
 html.vinted-lens--dark-mode .vinted-price-bar__title {
   color: #46c8d3;
+}
+
+html.vinted-lens--dark-mode .vinted-price-bar__input-wrap {
+  background: #1a2025;
+  border-color: #34414b;
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.5);
 }
 
 html.vinted-lens--dark-mode .vinted-price-bar__input {

@@ -719,6 +719,7 @@
     }
 
     if (editBtn) {
+      editBtn.classList.remove('is-hidden');
       editBtn.title = `Zmień nazwę (aktualnie: ${payload.bestName})`;
     }
 
@@ -743,6 +744,7 @@
     }
     const statusChip = bar.querySelector('.vinted-price-bar__status');
     const retryBtn = bar.querySelector('.vinted-price-bar__retry');
+    const editBtn = bar.querySelector('.vinted-price-bar__edit-btn');
     const inputEl = bar.querySelector('.vinted-price-bar__input');
 
     if (statusChip) {
@@ -751,6 +753,9 @@
     }
     if (retryBtn) {
       retryBtn.classList.remove('is-hidden');
+    }
+    if (editBtn) {
+      editBtn.classList.remove('is-hidden');
     }
     if (inputEl && !inputEl.value) {
       inputEl.placeholder = 'Nie udało się odczytać — spróbuj ponownie lub wpisz nazwę...';
@@ -791,6 +796,10 @@
 
     if (retryBtn) {
       retryBtn.classList.add('is-hidden');
+    }
+    const editBtn = bar.querySelector('.vinted-price-bar__edit-btn');
+    if (editBtn && (!inputEl || !inputEl.value.trim())) {
+      editBtn.classList.add('is-hidden');
     }
     if (inputEl && !inputEl.value) {
       inputEl.placeholder = 'Czytam nazwę…';
@@ -947,7 +956,7 @@
 
       applyVintedPriceStyling(verdict);
 
-      summaryEl.classList.remove('is-empty');
+      summaryEl.classList.remove('is-placeholder');
       summaryEl.innerHTML =
         `<span class="vinted-price-bar__summary-text">` +
         `Śr. z ${portalCountLabel} (${sourceNames}): <strong>~${formatPln(combinedAvg)}</strong>` +
@@ -958,21 +967,21 @@
     applyVintedPriceStyling(null);
 
     if (needsEbayLogin) {
-      summaryEl.classList.remove('is-empty');
+      summaryEl.classList.remove('is-placeholder');
       summaryEl.textContent =
-        'eBay Sold wymaga zalogowania na darmowe konto eBay w Brave — kliknij dowolny portal, aby policzyć średnią w PLN na żywo.';
+        'eBay Sold wymaga zalogowania na ebay.com — kliknij inny portal, aby policzyć średnią.';
       return;
     }
 
     if (wasBlocked) {
-      summaryEl.classList.remove('is-empty');
+      summaryEl.classList.remove('is-placeholder');
       summaryEl.textContent =
-        'eBay ograniczył podgląd w tle — kliknij portal, aby otworzyć oferty i policzyć średnią w PLN na żywo.';
+        'Kliknij wybrany portal, aby otworzyć oferty i policzyć średnią w PLN na żywo.';
       return;
     }
 
-    summaryEl.textContent = '';
-    summaryEl.classList.add('is-empty');
+    summaryEl.classList.add('is-placeholder');
+    summaryEl.textContent = 'Kliknij portal, aby porównać ceny rynkowe w PLN.';
   }
 
   function applyPriceBadgesToBar(bar, query, loadingPortalIds = new Set()) {
@@ -1173,7 +1182,7 @@
         <div class="vinted-price-bar__actions">
           <span class="vinted-price-bar__status is-hidden"></span>
           <button type="button" class="vinted-price-bar__retry is-hidden" title="Spróbuj ponownie odczytać nazwę ze zdjęcia w Google Lens">↻ Spróbuj ponownie</button>
-          <button type="button" class="vinted-price-bar__edit-btn" title="Zmień wyszukiwaną nazwę" aria-label="Zmień wyszukiwaną nazwę" aria-expanded="false">
+          <button type="button" class="vinted-price-bar__edit-btn is-hidden" title="Zmień wyszukiwaną nazwę" aria-label="Zmień wyszukiwaną nazwę" aria-expanded="false">
             <svg viewBox="0 0 20 20" width="14" height="14" aria-hidden="true">
               <path d="M5.5 7.75 10 12.25l4.5-4.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
             </svg>
@@ -1198,7 +1207,7 @@
         <div class="vinted-price-bar__dropdown-menu is-hidden" role="listbox"></div>
       </div>
       <div class="vinted-price-bar__pills"></div>
-      <div class="vinted-price-bar__summary is-empty"></div>
+      <div class="vinted-price-bar__summary is-placeholder">Kliknij portal, aby porównać ceny rynkowe w PLN.</div>
     `;
 
     const inputWrap = bar.querySelector('.vinted-price-bar__input-wrap');
@@ -1310,8 +1319,10 @@
           }
           if (response && response.ok && response.cached && response.cached.bestName) {
             applyLensIdentificationToBar(bar, response.cached);
-          } else {
+          } else if (settings.autoIdentifyWithLens) {
             startAutoLensIdentify(bar);
+          } else {
+            editBtn.classList.remove('is-hidden');
           }
         }
       );
@@ -1471,11 +1482,17 @@
     document.addEventListener(
       'pointerdown',
       (e) => {
-        if (e.target instanceof Element && !e.target.closest('.vinted-price-bar__input-wrap')) {
+        if (e.target instanceof Element && !e.target.closest('.vinted-price-bar__input-wrap') && !e.target.closest('.vinted-price-bar__edit-btn')) {
           document.querySelectorAll('.vinted-price-bar__dropdown-menu').forEach((menu) => {
             menu.classList.add('is-hidden');
           });
           document.querySelectorAll('.vinted-price-bar__dropdown-btn').forEach((btn) => {
+            btn.setAttribute('aria-expanded', 'false');
+          });
+          document.querySelectorAll('.vinted-price-bar__input-wrap').forEach((wrap) => {
+            wrap.classList.add('is-collapsed');
+          });
+          document.querySelectorAll('.vinted-price-bar__edit-btn').forEach((btn) => {
             btn.setAttribute('aria-expanded', 'false');
           });
         }
