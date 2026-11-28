@@ -197,85 +197,78 @@ html.vinted-lens--disabled .vinted-price-bar {
   flex-shrink: 0;
 }
 
-.vinted-price-bar__input {
+.vinted-price-bar__select {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
   width: 100%;
   height: 34px;
-  padding: 0 34px 0 10px;
-  border: 1px solid #cfd9df !important;
-  border-radius: 8px !important;
-  background: #ffffff !important;
-  color: #15191c !important;
-  -webkit-text-fill-color: #15191c !important;
-  opacity: 1 !important;
-  font-size: 13px !important;
-  font-weight: 400 !important;
+  padding: 0 10px;
+  border: 1px solid #cfd9df;
+  border-radius: 8px;
+  background: #ffffff;
+  color: #15191c;
+  font-size: 13px;
+  font-weight: 400;
+  text-align: left;
+  cursor: pointer;
+  user-select: none;
   outline: none;
-  transition: border-color 0.14s ease, box-shadow 0.14s ease;
+  transition: border-color 0.14s ease, box-shadow 0.14s ease, background-color 0.14s ease;
 }
 
-.vinted-price-bar.has-dropdown .vinted-price-bar__input {
-  padding-right: 58px;
+.vinted-price-bar__select:disabled {
+  cursor: default;
 }
 
-.vinted-price-bar__input::placeholder {
-  color: #7c8b95 !important;
-  -webkit-text-fill-color: #7c8b95 !important;
-  opacity: 1 !important;
+.vinted-price-bar__select:not(:disabled):hover {
+  border-color: #9cb4be;
 }
 
-.vinted-price-bar__input:focus {
-  border-color: #007782 !important;
+.vinted-price-bar__select[aria-expanded="true"],
+.vinted-price-bar__select:focus-visible {
+  border-color: #007782;
   box-shadow: 0 0 0 2px rgba(0, 119, 130, 0.16);
 }
 
-.vinted-price-bar__input-controls {
-  position: absolute;
-  right: 5px;
-  display: inline-flex;
-  align-items: center;
-  gap: 2px;
+.vinted-price-bar__select-label {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
-.vinted-price-bar__clear,
-.vinted-price-bar__dropdown-btn {
+.vinted-price-bar__select-label.is-placeholder {
+  color: #7c8b95;
+}
+
+.vinted-price-bar__select-chevron {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 24px;
-  height: 24px;
-  padding: 0;
-  border: none;
-  border-radius: 6px;
-  background: transparent;
+  width: 18px;
+  height: 18px;
   color: #6b7780;
-  font-size: 16px;
-  line-height: 1;
-  cursor: pointer;
-  transition: background-color 0.14s ease, color 0.14s ease;
+  flex-shrink: 0;
 }
 
-.vinted-price-bar__clear:hover,
-.vinted-price-bar__dropdown-btn:hover {
-  background: #edf2f5;
-  color: #15191c;
-}
-
-.vinted-price-bar__dropdown-btn.is-hidden,
+.vinted-price-bar__select-chevron.is-hidden,
 .vinted-price-bar__dropdown-menu.is-hidden {
   display: none;
 }
 
-.vinted-price-bar__dropdown-btn svg {
+.vinted-price-bar__select-chevron svg {
   display: block;
   transition: transform 0.16s ease;
 }
 
-.vinted-price-bar__dropdown-btn[aria-expanded="true"] {
-  background: #e6f4f5;
+.vinted-price-bar__select[aria-expanded="true"] .vinted-price-bar__select-chevron {
   color: #007782;
 }
 
-.vinted-price-bar__dropdown-btn[aria-expanded="true"] svg {
+.vinted-price-bar__select[aria-expanded="true"] .vinted-price-bar__select-chevron svg {
   transform: rotate(180deg);
 }
 
@@ -553,36 +546,31 @@ html.vinted-lens--dark-mode .vinted-price-bar__title {
   color: #46c8d3;
 }
 
-html.vinted-lens--dark-mode .vinted-price-bar__input {
-  background: #12171b !important;
-  border-color: #35414b !important;
-  color: #f1f5f8 !important;
-  -webkit-text-fill-color: #f1f5f8 !important;
+html.vinted-lens--dark-mode .vinted-price-bar__select {
+  background: #12171b;
+  border-color: #35414b;
+  color: #f1f5f8;
 }
 
-html.vinted-lens--dark-mode .vinted-price-bar__input::placeholder {
-  color: #82929e !important;
-  -webkit-text-fill-color: #82929e !important;
+html.vinted-lens--dark-mode .vinted-price-bar__select:not(:disabled):hover {
+  border-color: #4c5e6c;
 }
 
-html.vinted-lens--dark-mode .vinted-price-bar__input:focus {
-  border-color: #46c8d3 !important;
+html.vinted-lens--dark-mode .vinted-price-bar__select[aria-expanded="true"],
+html.vinted-lens--dark-mode .vinted-price-bar__select:focus-visible {
+  border-color: #46c8d3;
   box-shadow: 0 0 0 2px rgba(70, 200, 211, 0.22);
 }
 
-html.vinted-lens--dark-mode .vinted-price-bar__clear,
-html.vinted-lens--dark-mode .vinted-price-bar__dropdown-btn {
+html.vinted-lens--dark-mode .vinted-price-bar__select-label.is-placeholder {
+  color: #82929e;
+}
+
+html.vinted-lens--dark-mode .vinted-price-bar__select-chevron {
   color: #9aa9b5;
 }
 
-html.vinted-lens--dark-mode .vinted-price-bar__clear:hover,
-html.vinted-lens--dark-mode .vinted-price-bar__dropdown-btn:hover {
-  background: #273138;
-  color: #ffffff;
-}
-
-html.vinted-lens--dark-mode .vinted-price-bar__dropdown-btn[aria-expanded="true"] {
-  background: #14363a;
+html.vinted-lens--dark-mode .vinted-price-bar__select[aria-expanded="true"] .vinted-price-bar__select-chevron {
   color: #7ee7ef;
 }
 

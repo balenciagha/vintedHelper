@@ -629,11 +629,37 @@
     return urls[idx];
   }
 
+  function getBarSelectedQuery(bar) {
+    return bar ? cleanText(bar.dataset.selectedQuery || '') : '';
+  }
+
+  function setBarSelectedQuery(bar, value, placeholderText) {
+    if (!bar) {
+      return;
+    }
+    const cleaned = cleanText(value || '');
+    bar.dataset.selectedQuery = cleaned;
+    const labelEl = bar.querySelector('.vinted-price-bar__select-label');
+    const selectBtn = bar.querySelector('.vinted-price-bar__select');
+    if (labelEl) {
+      if (cleaned) {
+        labelEl.textContent = cleaned;
+        labelEl.classList.remove('is-placeholder');
+      } else {
+        labelEl.textContent = placeholderText || 'Czytam nazwę…';
+        labelEl.classList.add('is-placeholder');
+      }
+    }
+    if (selectBtn) {
+      selectBtn.title = cleaned || placeholderText || '';
+    }
+  }
+
   function renderNameDropdown(bar, names, activeValue) {
-    const dropdownBtn = bar.querySelector('.vinted-price-bar__dropdown-btn');
+    const selectBtn = bar.querySelector('.vinted-price-bar__select');
+    const chevronEl = bar.querySelector('.vinted-price-bar__select-chevron');
     const dropdownMenu = bar.querySelector('.vinted-price-bar__dropdown-menu');
-    const inputEl = bar.querySelector('.vinted-price-bar__input');
-    if (!dropdownBtn || !dropdownMenu || !inputEl) {
+    if (!selectBtn || !dropdownMenu) {
       return;
     }
 
@@ -652,17 +678,17 @@
     bar.dataset.lensNamesJson = JSON.stringify(uniqueNames);
 
     if (uniqueNames.length <= 1) {
-      dropdownBtn.classList.add('is-hidden');
+      selectBtn.disabled = true;
+      selectBtn.setAttribute('aria-expanded', 'false');
       dropdownMenu.classList.add('is-hidden');
-      dropdownBtn.setAttribute('aria-expanded', 'false');
-      bar.classList.remove('has-dropdown');
+      if (chevronEl) chevronEl.classList.add('is-hidden');
       return;
     }
 
-    dropdownBtn.classList.remove('is-hidden');
-    bar.classList.add('has-dropdown');
+    selectBtn.disabled = false;
+    if (chevronEl) chevronEl.classList.remove('is-hidden');
 
-    const activeLower = cleanText(activeValue || inputEl.value).toLowerCase();
+    const activeLower = cleanText(activeValue || getBarSelectedQuery(bar)).toLowerCase();
     for (const name of uniqueNames) {
       const itemBtn = document.createElement('button');
       itemBtn.type = 'button';
@@ -687,11 +713,9 @@
       itemBtn.addEventListener('click', (e) => {
         e.preventDefault();
         e.stopPropagation();
-        inputEl.value = name;
-        inputEl.dataset.userEdited = '1';
-        inputEl.dataset.fromLens = '1';
+        setBarSelectedQuery(bar, name);
         dropdownMenu.classList.add('is-hidden');
-        dropdownBtn.setAttribute('aria-expanded', 'false');
+        selectBtn.setAttribute('aria-expanded', 'false');
         renderNameDropdown(bar, uniqueNames, name);
         requestPriceEstimates(bar, name, false);
       });
@@ -704,18 +728,11 @@
     if (!bar || !payload || !payload.bestName) {
       return;
     }
-    const inputEl = bar.querySelector('.vinted-price-bar__input');
     const statusChip = bar.querySelector('.vinted-price-bar__status');
     const retryBtn = bar.querySelector('.vinted-price-bar__retry');
 
     bar.dataset.autoIdentifyStarted = '1';
-
-    if (inputEl) {
-      inputEl.value = payload.bestName;
-      inputEl.placeholder = 'Nazwa przedmiotu (EN)...';
-      inputEl.dataset.userEdited = '1';
-      inputEl.dataset.fromLens = '1';
-    }
+    setBarSelectedQuery(bar, payload.bestName);
 
     if (statusChip) {
       statusChip.classList.add('is-hidden');
@@ -738,7 +755,6 @@
     }
     const statusChip = bar.querySelector('.vinted-price-bar__status');
     const retryBtn = bar.querySelector('.vinted-price-bar__retry');
-    const inputEl = bar.querySelector('.vinted-price-bar__input');
 
     if (statusChip) {
       statusChip.classList.add('is-hidden');
@@ -747,8 +763,8 @@
     if (retryBtn) {
       retryBtn.classList.remove('is-hidden');
     }
-    if (inputEl && !inputEl.value) {
-      inputEl.placeholder = 'Nie udało się odczytać — spróbuj ponownie lub wpisz nazwę...';
+    if (!getBarSelectedQuery(bar)) {
+      setBarSelectedQuery(bar, '', 'Nie udało się odczytać nazwy');
     }
   }
 
@@ -763,11 +779,10 @@
       return;
     }
 
-    const inputEl = bar.querySelector('.vinted-price-bar__input');
     const statusChip = bar.querySelector('.vinted-price-bar__status');
     const retryBtn = bar.querySelector('.vinted-price-bar__retry');
 
-    if (!force && inputEl && (inputEl.value.trim() || inputEl.dataset.userEdited === '1')) {
+    if (!force && getBarSelectedQuery(bar)) {
       bar.dataset.autoIdentifyStarted = '1';
       return;
     }
@@ -787,8 +802,8 @@
     if (retryBtn) {
       retryBtn.classList.add('is-hidden');
     }
-    if (inputEl && !inputEl.value) {
-      inputEl.placeholder = 'Czytam nazwę…';
+    if (!getBarSelectedQuery(bar)) {
+      setBarSelectedQuery(bar, '', 'Czytam nazwę…');
     }
     if (statusChip) {
       statusChip.textContent = '';
@@ -1068,7 +1083,7 @@
     }
   }
 
-  function renderPriceBarPortals(pillsWrap, inputEl, portals) {
+  function renderPriceBarPortals(pillsWrap, bar, portals) {
     pillsWrap.innerHTML = '';
     for (const portal of portals) {
       const pill = document.createElement('button');
@@ -1095,7 +1110,7 @@
       pill.addEventListener('click', (e) => {
         e.preventDefault();
         e.stopPropagation();
-        const query = cleanText(inputEl.value) || extractItemQuery();
+        const query = getBarSelectedQuery(bar) || extractItemQuery();
         triggerPortalSearch(portal.id, query, pill, e);
       });
       pillsWrap.appendChild(pill);
@@ -1122,20 +1137,20 @@
     if (existing) {
       const sameItem = existing.dataset.itemPath === currentPath;
       if (sameItem) {
-        const inputEl = existing.querySelector('.vinted-price-bar__input');
         const pillsWrap = existing.querySelector('.vinted-price-bar__pills');
+        const currentQuery = getBarSelectedQuery(existing);
         existing.dataset.detectedQuery = detectedQuery;
         if (pillsWrap && existing.dataset.portalSig !== portalSignature) {
-          renderPriceBarPortals(pillsWrap, inputEl, activePortals);
+          renderPriceBarPortals(pillsWrap, existing, activePortals);
           existing.dataset.portalSig = portalSignature;
-          if (inputEl && inputEl.value) {
-            requestPriceEstimates(existing, inputEl.value, false);
+          if (currentQuery) {
+            requestPriceEstimates(existing, currentQuery, false);
           }
         }
         if (existing.dataset.autoIdentifyStarted !== '1') {
           startAutoLensIdentify(existing);
         }
-        applyPriceBadgesToBar(existing, inputEl ? inputEl.value : '');
+        applyPriceBadgesToBar(existing, currentQuery);
         return;
       }
       existing.remove();
@@ -1155,6 +1170,7 @@
     bar.dataset.itemPath = currentPath;
     bar.dataset.portalSig = portalSignature;
     bar.dataset.detectedQuery = detectedQuery;
+    bar.dataset.selectedQuery = '';
     bar.dataset.autoIdentifyStarted = '0';
 
     bar.innerHTML = `
@@ -1171,20 +1187,14 @@
         </div>
       </div>
       <div class="vinted-price-bar__input-wrap">
-        <input
-          type="text"
-          class="vinted-price-bar__input"
-          placeholder="Czytam nazwę…"
-          aria-label="Angielska nazwa przedmiotu do sprawdzenia cen"
-        />
-        <div class="vinted-price-bar__input-controls">
-          <button type="button" class="vinted-price-bar__clear" title="Wyczyść pole" aria-label="Wyczyść pole">×</button>
-          <button type="button" class="vinted-price-bar__dropdown-btn is-hidden" title="Wybierz inną rozpoznaną nazwę" aria-label="Wybierz inną nazwę" aria-expanded="false">
-            <svg viewBox="0 0 20 20" width="14" height="14" aria-hidden="true">
+        <button type="button" class="vinted-price-bar__select" aria-haspopup="listbox" aria-expanded="false" disabled>
+          <span class="vinted-price-bar__select-label is-placeholder">Czytam nazwę…</span>
+          <span class="vinted-price-bar__select-chevron is-hidden" aria-hidden="true">
+            <svg viewBox="0 0 20 20" width="14" height="14">
               <path d="M5.5 7.75 10 12.25l4.5-4.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
             </svg>
-          </button>
-        </div>
+          </span>
+        </button>
         <div class="vinted-price-bar__dropdown-menu is-hidden" role="listbox"></div>
       </div>
       <div class="vinted-price-bar__pills"></div>
@@ -1192,16 +1202,13 @@
     `;
 
     const retryBtn = bar.querySelector('.vinted-price-bar__retry');
-    const inputEl = bar.querySelector('.vinted-price-bar__input');
-    const clearBtn = bar.querySelector('.vinted-price-bar__clear');
-    const statusChip = bar.querySelector('.vinted-price-bar__status');
-    const dropdownBtn = bar.querySelector('.vinted-price-bar__dropdown-btn');
+    const selectBtn = bar.querySelector('.vinted-price-bar__select');
     const dropdownMenu = bar.querySelector('.vinted-price-bar__dropdown-menu');
     const pillsWrap = bar.querySelector('.vinted-price-bar__pills');
 
     const closeDropdown = () => {
       dropdownMenu.classList.add('is-hidden');
-      dropdownBtn.setAttribute('aria-expanded', 'false');
+      selectBtn.setAttribute('aria-expanded', 'false');
     };
 
     retryBtn.addEventListener('click', (e) => {
@@ -1210,56 +1217,24 @@
       startAutoLensIdentify(bar, true);
     });
 
-    dropdownBtn.addEventListener('click', (e) => {
+    selectBtn.addEventListener('click', (e) => {
       e.preventDefault();
       e.stopPropagation();
-      const willOpen = dropdownMenu.classList.contains('is-hidden');
-      dropdownMenu.classList.toggle('is-hidden', !willOpen);
-      dropdownBtn.setAttribute('aria-expanded', willOpen ? 'true' : 'false');
-    });
-
-    inputEl.value = '';
-    inputEl.dataset.userEdited = '0';
-
-    inputEl.addEventListener('input', () => {
-      inputEl.dataset.userEdited = '1';
-      closeDropdown();
-      clearTimeout(priceInputDebounce);
-      priceInputDebounce = setTimeout(() => {
-        if (bar.isConnected) {
-          requestPriceEstimates(bar, inputEl.value, false);
-        }
-      }, 750);
-    });
-
-    inputEl.addEventListener('keydown', (e) => {
-      if (e.key === 'Escape') {
-        closeDropdown();
+      if (selectBtn.disabled) {
         return;
       }
-      if (e.key === 'Enter') {
-        e.preventDefault();
+      const willOpen = dropdownMenu.classList.contains('is-hidden');
+      dropdownMenu.classList.toggle('is-hidden', !willOpen);
+      selectBtn.setAttribute('aria-expanded', willOpen ? 'true' : 'false');
+    });
+
+    selectBtn.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') {
         closeDropdown();
-        const firstPill = pillsWrap.querySelector('.vinted-price-pill');
-        const q = cleanText(inputEl.value) || extractItemQuery();
-        if (firstPill && q) {
-          triggerPortalSearch(firstPill.dataset.portalId, q, firstPill, e);
-        }
       }
     });
 
-    clearBtn.addEventListener('click', (e) => {
-      e.preventDefault();
-      e.stopPropagation();
-      inputEl.value = '';
-      inputEl.dataset.userEdited = '1';
-      closeDropdown();
-      if (statusChip) statusChip.classList.add('is-hidden');
-      applyPriceBadgesToBar(bar, '');
-      inputEl.focus();
-    });
-
-    renderPriceBarPortals(pillsWrap, inputEl, activePortals);
+    renderPriceBarPortals(pillsWrap, bar, activePortals);
     anchor.node.insertAdjacentElement(anchor.position, bar);
 
     // Check cache first; if not cached yet, automatically identify via Google Lens
@@ -1276,7 +1251,7 @@
           } else if (settings.autoIdentifyWithLens) {
             startAutoLensIdentify(bar);
           } else {
-            inputEl.placeholder = 'Wpisz nazwę przedmiotu (EN)...';
+            setBarSelectedQuery(bar, detectedQuery, 'Brak rozpoznanej nazwy');
           }
         }
       );
@@ -1440,7 +1415,7 @@
           document.querySelectorAll('.vinted-price-bar__dropdown-menu').forEach((menu) => {
             menu.classList.add('is-hidden');
           });
-          document.querySelectorAll('.vinted-price-bar__dropdown-btn').forEach((btn) => {
+          document.querySelectorAll('.vinted-price-bar__select').forEach((btn) => {
             btn.setAttribute('aria-expanded', 'false');
           });
         }
@@ -1465,9 +1440,9 @@
       if (message.portalId && message.query && message.stats) {
         localPriceStats.set(getStatsCacheKey(message.portalId, message.query), message.stats);
         const bar = document.querySelector(`[${PRICE_BAR_ATTR}="1"]`);
-        const inputEl = bar ? bar.querySelector('.vinted-price-bar__input') : null;
-        if (bar && inputEl && normalizeQueryKey(inputEl.value) === normalizeQueryKey(message.query)) {
-          applyPriceBadgesToBar(bar, inputEl.value);
+        const selected = getBarSelectedQuery(bar);
+        if (bar && selected && normalizeQueryKey(selected) === normalizeQueryKey(message.query)) {
+          applyPriceBadgesToBar(bar, selected);
         }
       }
       return;
