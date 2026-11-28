@@ -1,0 +1,546 @@
+(function initVintedLensContent() {
+  if (window.__vintedLensHelperInitialized) {
+    return;
+  }
+  window.__vintedLensHelperInitialized = true;
+
+  const { DEFAULT_SETTINGS, normalizeSettings, isValidHttpUrl } = window.VintedLensShared;
+
+  const BTN_ATTR = 'data-vinted-lens-btn';
+  const HOST_ATTR = 'data-vinted-lens-host';
+  const IMG_BOUND_ATTR = 'data-vinted-lens-bound';
+  const MIN_PHOTO_EDGE = 88;
+
+  const LENS_SVG = `
+    <svg class="vinted-lens-btn__icon" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" focusable="false">
+      <path fill="currentColor" d="M7.5 3.75A3.75 3.75 0 0 0 3.75 7.5v2a.75.75 0 0 1-1.5 0v-2A5.25 5.25 0 0 1 7.5 2.25h2a.75.75 0 0 1 0 1.5h-2Zm9 0h-2a.75.75 0 0 1 0-1.5h2A5.25 5.25 0 0 1 21.75 7.5v2a.75.75 0 0 1-1.5 0v-2a3.75 3.75 0 0 0-3.75-3.75ZM3 14.25a.75.75 0 0 1 .75.75v1.5a3.75 3.75 0 0 0 3.75 3.75h2a.75.75 0 0 1 0 1.5h-2a5.25 5.25 0 0 1-5.25-5.25V15a.75.75 0 0 1 .75-.75Z"/>
+      <circle cx="12" cy="12" r="3.4" fill="currentColor"/>
+      <circle cx="18.25" cy="18.25" r="2.25" fill="currentColor"/>
+    </svg>
+  `;
+
+  let settings = Object.assign({}, DEFAULT_SETTINGS);
+  let scanScheduled = false;
+  let lastUrl = location.href;
+
+  function applyRootClasses() {
+    const root = document.documentElement;
+    if (!root) {
+      return;
+    }
+    root.classList.toggle('vinted-lens--hover-only', settings.buttonVisibility === 'hover');
+    root.classList.toggle('vinted-lens--disabled', !settings.enabled);
+  }
+
+  function isItemDetailPage() {
+    return /^\/items\/\d+/i.test(location.pathname);
+  }
+
+  function isVintedCdnUrl(url) {
+    if (!isValidHttpUrl(url)) {
+      return false;
+    }
+    try {
+      const parsed = new URL(url);
+      return /(^|\.)vinted\.net$/i.test(parsed.hostname);
+    } catch {
+      return false;
+    }
+  }
+
+  function parseSrcsetBestUrl(srcset) {
+    if (!srcset || typeof srcset !== 'string') {
+      return null;
+    }
+    const candidates = srcset
+      .split(/,\s+(?=https?:\/\/)/)
+      .map((entry) => {
+        const parts = entry.trim().split(/\s+/);
+        const url = parts[0];
+        const descriptor = parts[1] || '';
+        let score = 0;
+        if (descriptor.endsWith('w')) {
+          score = parseFloat(descriptor) || 0;
+        } else if (descriptor.endsWith('x')) {
+          score = (parseFloat(descriptor) || 1) * 1000;
+        }
+        return { url, score };
+      })
+      .filter((item) => isValidHttpUrl(item.url));
+
+    if (!candidates.length) {
+      return null;
+    }
+    candidates.sort((a, b) => b.score - a.score);
+    return candidates[0].url;
+  }
+
+  function extractBestImageUrl(img) {
+    if (!img) {
+      return null;
+    }
+    const fromSrcset = parseSrcsetBestUrl(img.getAttribute('srcset'));
+    if (fromSrcset) {
+      return fromSrcset;
+    }
+    const candidates = [
+      img.currentSrc,
+      img.src,
+      img.getAttribute('src'),
+      img.dataset ? img.dataset.src : null
+    ];
+    for (const candidate of candidates) {
+      if (isValidHttpUrl(candidate)) {
+        return candidate;
+      }
+    }
+    return null;
+  }
+
+  function isAvatarOrUiImage(img, url) {
+    if (!img) {
+      return true;
+    }
+    if (url && /\/(24x24|32x32|40x40|48x48|50x50|64x64|70x70|100x100)\//i.test(url)) {
+      return true;
+    }
+
+    const avatarSelector = [
+      '[data-testid*="avatar" i]',
+      '[class*="avatar" i]',
+      '[class*="Avatar"]',
+      '[data-testid*="user-photo" i]',
+      '[class*="badge" i]',
+      '[class*="icon" i]',
+      'header',
+      'nav',
+      'footer'
+    ].join(',');
+
+    if (img.closest(avatarSelector)) {
+      return true;
+    }
+
+    const alt = (img.getAttribute('alt') || '').toLowerCase();
+    if (alt.includes('avatar') || alt.includes('profile picture')) {
+      return true;
+    }
+
+    return false;
+  }
+
+  function classifyPhotoContext(img) {
+    const feedCardAncestor = img.closest([
+      '[data-testid*="product-item" i]',
+      '[data-testid*="grid-item" i]',
+      '[data-testid*="item-box" i]',
+      '.feed-grid__item',
+      '[class*="new-item-box"]',
+      '[class*="ItemBox"]'
+    ].join(','));
+
+    if (feedCardAncestor) {
+      return 'feed';
+    }
+
+    const overlayLink = img.closest('a[href*="/items/"]');
+    if (overlayLink) {
+      return 'feed';
+    }
+
+    const galleryAncestor = img.closest([
+      '[data-testid*="item-photo" i]',
+      '[data-testid*="photo-gallery" i]',
+      '[class*="item-photo" i]',
+      '[class*="ItemPhoto"]',
+      '[class*="item-photos" i]',
+      '[class*="gallery" i]',
+      '[class*="lightbox" i]',
+      '[role="dialog"]'
+    ].join(','));
+
+    if (galleryAncestor) {
+      return 'gallery';
+    }
+
+    if (isItemDetailPage()) {
+      return 'gallery';
+    }
+
+    return 'feed';
+  }
+
+  function isEligibleProductImage(img) {
+    if (!img || !img.isConnected) {
+      return false;
+    }
+
+    const url = extractBestImageUrl(img);
+    if (!url || !isVintedCdnUrl(url)) {
+      return false;
+    }
+
+    if (isAvatarOrUiImage(img, url)) {
+      return false;
+    }
+
+    const rect = img.getBoundingClientRect();
+    if (rect.width < MIN_PHOTO_EDGE || rect.height < MIN_PHOTO_EDGE) {
+      return false;
+    }
+
+    const aspect = rect.width / rect.height;
+    if (aspect > 3.2 || aspect < 0.25) {
+      return false;
+    }
+
+    const context = classifyPhotoContext(img);
+    if (context === 'feed' && !settings.showOnFeed) {
+      return false;
+    }
+    if (context === 'gallery' && !settings.showOnGallery) {
+      return false;
+    }
+
+    return true;
+  }
+
+  function findHostContainer(img, context) {
+    const imgRect = img.getBoundingClientRect();
+
+    // On feed cards, prefer the container that also holds the clickable overlay link
+    // so our button sits above the overlay link in the same stacking context.
+    if (context === 'feed') {
+      const imageContainer = img.closest(
+        '.new-item-box__image, .new-item-box__image-container, [data-testid*="image-container" i]'
+      );
+      if (imageContainer) {
+        return imageContainer;
+      }
+    }
+
+    // Walk up a few levels to find the tightest non-interactive photo wrapper
+    let candidate = img.parentElement;
+    if (candidate && candidate.tagName === 'PICTURE') {
+      candidate = candidate.parentElement;
+    }
+    let best = candidate;
+
+    for (let depth = 0; depth < 4 && candidate && candidate !== document.body; depth++) {
+      const tag = candidate.tagName;
+      if (tag === 'PICTURE') {
+        candidate = candidate.parentElement;
+        continue;
+      }
+      const rect = candidate.getBoundingClientRect();
+      const fitsTightly =
+        Math.abs(rect.width - imgRect.width) <= 24 &&
+        Math.abs(rect.height - imgRect.height) <= 24;
+
+      if (tag === 'BUTTON' || tag === 'A') {
+        const parent = candidate.parentElement;
+        if (parent) {
+          const pRect = parent.getBoundingClientRect();
+          const parentFits =
+            Math.abs(pRect.width - imgRect.width) <= 28 &&
+            Math.abs(pRect.height - imgRect.height) <= 28;
+          if (parentFits && parent.tagName !== 'BUTTON' && parent.tagName !== 'A') {
+            return parent;
+          }
+        }
+        best = candidate;
+        break;
+      }
+
+      if (fitsTightly) {
+        best = candidate;
+        // If this container already holds an overlay <a>, stop here so we are sibling to it
+        if (candidate.querySelector(':scope > a[href*="/items/"]')) {
+          return candidate;
+        }
+      } else {
+        break;
+      }
+
+      candidate = candidate.parentElement;
+    }
+
+    return best;
+  }
+
+  function triggerLensSearch(btn, img, host, event) {
+    event.preventDefault();
+    event.stopPropagation();
+    event.stopImmediatePropagation();
+
+    const activeImg = img && img.isConnected ? img : host.querySelector('img');
+    const imageUrl = extractBestImageUrl(activeImg);
+    if (!imageUrl) {
+      return;
+    }
+
+    btn.classList.add('vinted-lens-btn--loading');
+
+    const modeOverride = event.ctrlKey || event.metaKey
+      ? 'tab-background'
+      : event.shiftKey
+        ? 'tab-active'
+        : undefined;
+
+    try {
+      chrome.runtime.sendMessage(
+        {
+          type: 'OPEN_GOOGLE_LENS',
+          imageUrl,
+          modeOverride
+        },
+        () => {
+          void chrome.runtime.lastError;
+          setTimeout(() => {
+            btn.classList.remove('vinted-lens-btn--loading');
+          }, 320);
+        }
+      );
+    } catch {
+      btn.classList.remove('vinted-lens-btn--loading');
+    }
+  }
+
+  function createLensButton(img, host, context) {
+    const insideInteractive = Boolean(host.closest('button, a'));
+    const btn = document.createElement(insideInteractive ? 'span' : 'button');
+
+    if (!insideInteractive) {
+      btn.type = 'button';
+    } else {
+      btn.setAttribute('role', 'button');
+      btn.setAttribute('tabindex', '0');
+    }
+
+    btn.className = `vinted-lens-btn vinted-lens-btn--${context}`;
+    btn.setAttribute(BTN_ATTR, '1');
+    btn.setAttribute('aria-label', 'Szukaj w Google Lens');
+    btn.title = 'Szukaj w Google Lens (Ctrl+klik: karta w tle, Shift+klik: nowa karta)';
+    btn.innerHTML = `${LENS_SVG}<span class="vinted-lens-btn__label">Lens</span>`;
+
+    const swallow = (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      e.stopImmediatePropagation();
+    };
+
+    btn.addEventListener('pointerdown', swallow, true);
+    btn.addEventListener('mousedown', swallow, true);
+    btn.addEventListener('mouseup', swallow, true);
+
+    btn.addEventListener(
+      'click',
+      (e) => triggerLensSearch(btn, img, host, e),
+      true
+    );
+
+    btn.addEventListener(
+      'keydown',
+      (e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          triggerLensSearch(btn, img, host, e);
+        }
+      },
+      true
+    );
+
+    return btn;
+  }
+
+  function removeAllButtons() {
+    document.querySelectorAll(`[${BTN_ATTR}="1"]`).forEach((btn) => btn.remove());
+    document.querySelectorAll(`[${HOST_ATTR}="1"]`).forEach((host) => {
+      host.removeAttribute(HOST_ATTR);
+      host.classList.remove('vinted-lens-host');
+    });
+    document.querySelectorAll(`[${IMG_BOUND_ATTR}="1"]`).forEach((img) => {
+      img.removeAttribute(IMG_BOUND_ATTR);
+    });
+  }
+
+  function cleanupButtonsBySettings() {
+    document.querySelectorAll(`[${BTN_ATTR}="1"]`).forEach((btn) => {
+      const host = btn.parentElement;
+      const img = host ? host.querySelector('img') : null;
+      if (!img || !isEligibleProductImage(img)) {
+        btn.remove();
+        if (host) {
+          host.removeAttribute(HOST_ATTR);
+          host.classList.remove('vinted-lens-host');
+        }
+      }
+    });
+  }
+
+  function attachButtonToImage(img) {
+    if (!isEligibleProductImage(img)) {
+      return;
+    }
+
+    const context = classifyPhotoContext(img);
+    const host = findHostContainer(img, context);
+    if (!host) {
+      return;
+    }
+
+    const existingBtn = host.querySelector(`:scope > [${BTN_ATTR}="1"]`);
+    if (existingBtn) {
+      img.setAttribute(IMG_BOUND_ATTR, '1');
+      return;
+    }
+
+    const computedPosition = window.getComputedStyle(host).position;
+    if (computedPosition === 'static') {
+      host.classList.add('vinted-lens-host');
+    }
+    host.setAttribute(HOST_ATTR, '1');
+    img.setAttribute(IMG_BOUND_ATTR, '1');
+
+    const btn = createLensButton(img, host, context);
+    host.appendChild(btn);
+  }
+
+  function scanPage() {
+    scanScheduled = false;
+
+    if (!settings.enabled) {
+      removeAllButtons();
+      return;
+    }
+
+    cleanupButtonsBySettings();
+
+    const images = document.querySelectorAll('img');
+    for (const img of images) {
+      if (img.complete) {
+        attachButtonToImage(img);
+      } else if (!img.dataset.vintedLensLoadHooked) {
+        img.dataset.vintedLensLoadHooked = '1';
+        img.addEventListener(
+          'load',
+          () => {
+            if (settings.enabled) {
+              attachButtonToImage(img);
+            }
+          },
+          { once: true }
+        );
+      }
+    }
+  }
+
+  function scheduleScan() {
+    if (scanScheduled) {
+      return;
+    }
+    scanScheduled = true;
+    requestAnimationFrame(() => {
+      setTimeout(scanPage, 60);
+    });
+  }
+
+  function notifyReturnedToVinted() {
+    if (!settings.enabled || !settings.autoCloseOnReturn) {
+      return;
+    }
+    try {
+      chrome.runtime.sendMessage({ type: 'VINTED_RETURNED' }, () => {
+        void chrome.runtime.lastError;
+      });
+    } catch {
+      // Ignore if extension context was reloaded
+    }
+  }
+
+  function startObservers() {
+    const observer = new MutationObserver((mutations) => {
+      if (location.href !== lastUrl) {
+        lastUrl = location.href;
+        scheduleScan();
+        return;
+      }
+
+      for (const mutation of mutations) {
+        if (mutation.type === 'childList' && mutation.addedNodes.length > 0) {
+          for (const node of mutation.addedNodes) {
+            if (node.nodeType === Node.ELEMENT_NODE && !node.hasAttribute(BTN_ATTR)) {
+              scheduleScan();
+              return;
+            }
+          }
+        } else if (
+          mutation.type === 'attributes' &&
+          mutation.target &&
+          mutation.target.tagName === 'IMG'
+        ) {
+          scheduleScan();
+          return;
+        }
+      }
+    });
+
+    observer.observe(document.documentElement, {
+      childList: true,
+      subtree: true,
+      attributes: true,
+      attributeFilter: ['src', 'srcset']
+    });
+
+    window.addEventListener('resize', scheduleScan, { passive: true });
+    window.addEventListener('popstate', scheduleScan, { passive: true });
+    document.addEventListener('click', scheduleScan, { capture: true, passive: true });
+
+    // Notify background when user returns to Vinted so opened Lens popup/tab can auto-close
+    window.addEventListener('focus', notifyReturnedToVinted, { passive: true });
+    document.addEventListener(
+      'visibilitychange',
+      () => {
+        if (document.visibilityState === 'visible') {
+          notifyReturnedToVinted();
+        }
+      },
+      { passive: true }
+    );
+    document.addEventListener(
+      'pointerdown',
+      (e) => {
+        if (e.target instanceof Element && e.target.closest(`[${BTN_ATTR}="1"]`)) {
+          return;
+        }
+        notifyReturnedToVinted();
+      },
+      { capture: true, passive: true }
+    );
+  }
+
+  chrome.storage.onChanged.addListener((changes, areaName) => {
+    if (areaName !== 'sync') {
+      return;
+    }
+    const updated = Object.assign({}, settings);
+    for (const [key, change] of Object.entries(changes)) {
+      updated[key] = change.newValue;
+    }
+    settings = normalizeSettings(updated);
+    applyRootClasses();
+
+    if (!settings.enabled) {
+      removeAllButtons();
+    } else {
+      cleanupButtonsBySettings();
+      scheduleScan();
+    }
+  });
+
+  chrome.storage.sync.get(DEFAULT_SETTINGS, (stored) => {
+    settings = normalizeSettings(stored);
+    applyRootClasses();
+    startObservers();
+    scheduleScan();
+  });
+})();
