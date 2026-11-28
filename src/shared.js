@@ -53,6 +53,7 @@
   const DEFAULT_SETTINGS = Object.freeze({
     enabled: true,
     openMode: 'popup', // 'popup' | 'tab-active' | 'tab-background'
+    lensLanguage: 'en', // 'en' | 'pl' | 'auto'
     popupWidth: 560,
     reusePopup: true,
     autoCloseOnReturn: true,
@@ -106,6 +107,9 @@
     if (!['popup', 'tab-active', 'tab-background'].includes(merged.openMode)) {
       merged.openMode = DEFAULT_SETTINGS.openMode;
     }
+    if (!['en', 'pl', 'auto'].includes(merged.lensLanguage)) {
+      merged.lensLanguage = DEFAULT_SETTINGS.lensLanguage;
+    }
     const width = Number(merged.popupWidth);
     merged.popupWidth = Number.isFinite(width) && width >= 380 && width <= 1000
       ? Math.round(width)
@@ -140,8 +144,15 @@
       : '';
   }
 
-  function buildLensUrl(imageUrl) {
-    return `https://lens.google.com/uploadbyurl?url=${encodeURIComponent(imageUrl)}`;
+  function buildLensUrl(imageUrl, lensLanguage = 'en') {
+    const base = `https://lens.google.com/uploadbyurl?url=${encodeURIComponent(imageUrl)}`;
+    if (lensLanguage === 'en') {
+      return `${base}&hl=en&gl=us`;
+    }
+    if (lensLanguage === 'pl') {
+      return `${base}&hl=pl&gl=pl`;
+    }
+    return base;
   }
 
   function buildPortalUrl(portalId, query) {

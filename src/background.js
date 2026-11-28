@@ -703,7 +703,8 @@ async function openGoogleLens(imageUrl, options = {}) {
   if (!isValidHttpUrl(imageUrl)) {
     return { ok: false, error: 'Nieprawidłowy adres URL zdjęcia.' };
   }
-  return openLookupUrl(buildLensUrl(imageUrl), options);
+  const settings = await getSettings();
+  return openLookupUrl(buildLensUrl(imageUrl, settings.lensLanguage), options);
 }
 
 async function openPortalSearch(portalId, query, options = {}) {

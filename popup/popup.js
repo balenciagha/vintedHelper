@@ -9,6 +9,7 @@
     popupWidth: document.getElementById('popupWidth'),
     reusePopup: document.getElementById('reusePopup'),
     autoCloseOnReturn: document.getElementById('autoCloseOnReturn'),
+    lensLanguage: document.getElementById('lensLanguage'),
     showOnFeed: document.getElementById('showOnFeed'),
     showOnGallery: document.getElementById('showOnGallery'),
     buttonVisibility: document.getElementById('buttonVisibility'),
@@ -67,6 +68,7 @@
     els.popupWidth.value = String(settings.popupWidth);
     els.reusePopup.checked = settings.reusePopup;
     els.autoCloseOnReturn.checked = settings.autoCloseOnReturn;
+    els.lensLanguage.value = settings.lensLanguage;
     els.showOnFeed.checked = settings.showOnFeed;
     els.showOnGallery.checked = settings.showOnGallery;
     els.buttonVisibility.value = settings.buttonVisibility;
@@ -93,6 +95,7 @@
       popupWidth: Number(els.popupWidth.value),
       reusePopup: els.reusePopup.checked,
       autoCloseOnReturn: els.autoCloseOnReturn.checked,
+      lensLanguage: els.lensLanguage.value,
       showOnFeed: els.showOnFeed.checked,
       showOnGallery: els.showOnGallery.checked,
       buttonVisibility: els.buttonVisibility.value,
@@ -121,6 +124,7 @@
   els.popupWidth.addEventListener('change', save);
   els.reusePopup.addEventListener('change', save);
   els.autoCloseOnReturn.addEventListener('change', save);
+  els.lensLanguage.addEventListener('change', save);
   els.showOnFeed.addEventListener('change', save);
   els.showOnGallery.addEventListener('change', save);
   els.buttonVisibility.addEventListener('change', save);
