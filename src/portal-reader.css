@@ -3,17 +3,16 @@
   right: 16px;
   bottom: 16px;
   z-index: 2147483640;
-  width: 292px;
+  width: 286px;
   max-width: calc(100vw - 24px);
-  padding: 13px 14px 12px;
-  border: 1px solid #dfe5e8;
-  border-top: 3px solid #007782;
-  border-radius: 14px;
-  background: #ffffff;
+  padding: 11px 12px;
+  border: 1px solid #dde4e8;
+  border-radius: 10px;
+  background: #f8fafb;
   color: #15191c;
   font-family: "V-Inter", "V_INTER", "Inter", "Helvetica Neue", Arial, sans-serif;
   -webkit-font-smoothing: antialiased;
-  box-shadow: 0 12px 32px rgba(21, 25, 28, 0.16), 0 2px 6px rgba(21, 25, 28, 0.06);
+  box-shadow: 0 8px 24px rgba(21, 25, 28, 0.12), 0 1px 4px rgba(21, 25, 28, 0.05);
   box-sizing: border-box;
   line-height: 1.35;
   animation: vintedBannerIn 0.18s ease-out;
@@ -40,7 +39,7 @@
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  margin-bottom: 10px;
+  margin-bottom: 9px;
 }
 
 .vinted-portal-banner__brand {
@@ -50,35 +49,76 @@
   min-width: 0;
 }
 
+.vinted-portal-banner__pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 10px 0 6px;
+  border: 1px solid #d5dfe4;
+  border-radius: 999px;
+  background: #ffffff;
+  color: #15191c;
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 1;
+}
+
+.vinted-portal-banner__pill--ebay-sold {
+  background: #e7f6ec;
+  border-color: #b7e3c5;
+  color: #136f3a;
+}
+
+.vinted-portal-banner__pill--ebay {
+  background: #e8f1fd;
+  border-color: #bfd7fb;
+  color: #1558c0;
+}
+
+.vinted-portal-banner__pill--grailed {
+  background: #eceef0;
+  border-color: #cfd5db;
+  color: #181c20;
+}
+
+.vinted-portal-banner__pill--depop {
+  background: #fdeceb;
+  border-color: #f8c6c3;
+  color: #c2271d;
+}
+
+.vinted-portal-banner__pill--vestiaire {
+  background: #fdf4e4;
+  border-color: #f3d7a3;
+  color: #9a5d07;
+}
+
+.vinted-portal-banner__pill--lens {
+  background: #e6f4f5;
+  border-color: #b8d8dc;
+  color: #006670;
+}
+
 .vinted-portal-banner__icon {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 20px;
-  height: 20px;
+  width: 15px;
+  height: 15px;
   flex-shrink: 0;
 }
 
 .vinted-portal-banner__icon svg {
   display: block;
-  width: 18px;
-  height: 18px;
-}
-
-.vinted-portal-banner__portal-name {
-  font-size: 13px;
-  font-weight: 700;
-  color: #15191c;
-  letter-spacing: -0.01em;
+  width: 15px;
+  height: 15px;
 }
 
 .vinted-portal-banner__count {
-  padding: 2px 7px;
-  border-radius: 999px;
-  background: #e6f4f5;
-  color: #006670;
-  font-size: 11px;
-  font-weight: 600;
+  font-size: 11.5px;
+  font-weight: 400;
+  color: #5a656d;
   white-space: nowrap;
 }
 
@@ -89,20 +129,21 @@
   width: 24px;
   height: 24px;
   padding: 0;
-  border: none;
-  border-radius: 50%;
-  background: transparent;
-  color: #6b7780;
-  font-size: 18px;
+  border: 1px solid #d5dfe4;
+  border-radius: 6px;
+  background: #ffffff;
+  color: #5a6770;
+  font-size: 15px;
   line-height: 1;
   cursor: pointer;
   flex-shrink: 0;
-  transition: background-color 0.14s ease, color 0.14s ease;
+  transition: background-color 0.14s ease, border-color 0.14s ease, color 0.14s ease;
 }
 
 .vinted-portal-banner__close:hover {
-  background: #eef2f4;
-  color: #15191c;
+  background: #e6f4f5;
+  border-color: #007782;
+  color: #007782;
 }
 
 .vinted-portal-banner__hero {
@@ -110,104 +151,126 @@
   align-items: baseline;
   justify-content: space-between;
   gap: 8px;
-  margin-bottom: 10px;
+  margin-bottom: 8px;
 }
 
 .vinted-portal-banner__hero-label {
   font-size: 12px;
-  font-weight: 500;
-  color: #5a656d;
+  font-weight: 400;
+  color: #007782;
 }
 
 .vinted-portal-banner__avg {
-  font-size: 20px;
-  font-weight: 800;
-  color: #007782;
-  letter-spacing: -0.02em;
+  font-size: 17px;
+  font-weight: 700;
+  color: #15191c;
+  letter-spacing: -0.01em;
 }
 
 .vinted-portal-banner__stats {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 8px;
-  padding: 8px 10px;
-  border-radius: 10px;
-  background: #f5f7f8;
-  border: 1px solid #e9eef0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding-top: 7px;
+  border-top: 1px dashed #dce4e8;
+  font-size: 11.5px;
+  font-weight: 400;
+  color: #4a5760;
 }
 
 .vinted-portal-banner__stat {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  min-width: 0;
-}
-
-.vinted-portal-banner__stat-label {
-  font-size: 10.5px;
-  font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.03em;
-  color: #6b7780;
-}
-
-.vinted-portal-banner__stat-value {
-  font-size: 12.5px;
-  font-weight: 700;
-  color: #15191c;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
+.vinted-portal-banner__stat strong {
+  font-weight: 700;
+  color: #15191c;
+}
+
 .vinted-portal-banner__detected-name {
-  padding: 8px 10px;
-  border-radius: 10px;
-  background: #f5f7f8;
-  border: 1px solid #e9eef0;
-  font-size: 12.5px;
-  font-weight: 600;
+  padding-top: 7px;
+  border-top: 1px dashed #dce4e8;
+  font-size: 12px;
+  font-weight: 400;
   color: #15191c;
   line-height: 1.35;
 }
 
-/* Dark mode variant matching Vinted Dark Mode */
+/* Dark mode matching Vinted price bar 1:1 */
 .vinted-portal-banner.is-dark {
-  background: #1a2025;
+  background: #1b2126;
   border-color: #2f3a43;
-  border-top-color: #1da5b1;
   color: #edf2f5;
-  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.48);
 }
 
-.vinted-portal-banner.is-dark .vinted-portal-banner__portal-name,
-.vinted-portal-banner.is-dark .vinted-portal-banner__stat-value,
-.vinted-portal-banner.is-dark .vinted-portal-banner__detected-name {
-  color: #edf2f5;
-}
-
-.vinted-portal-banner.is-dark .vinted-portal-banner__hero-label,
-.vinted-portal-banner.is-dark .vinted-portal-banner__stat-label,
-.vinted-portal-banner.is-dark .vinted-portal-banner__close {
-  color: #97a6b2;
-}
-
-.vinted-portal-banner.is-dark .vinted-portal-banner__close:hover {
-  background: #273139;
-  color: #ffffff;
-}
-
-.vinted-portal-banner.is-dark .vinted-portal-banner__count {
-  background: #14363a;
-  color: #7ee7ef;
-}
-
-.vinted-portal-banner.is-dark .vinted-portal-banner__avg {
+.vinted-portal-banner.is-dark .vinted-portal-banner__hero-label {
   color: #46c8d3;
 }
 
-.vinted-portal-banner.is-dark .vinted-portal-banner__stats,
+.vinted-portal-banner.is-dark .vinted-portal-banner__avg,
+.vinted-portal-banner.is-dark .vinted-portal-banner__stat strong,
 .vinted-portal-banner.is-dark .vinted-portal-banner__detected-name {
-  background: #12171b;
-  border-color: #28333c;
+  color: #edf2f5;
+}
+
+.vinted-portal-banner.is-dark .vinted-portal-banner__count,
+.vinted-portal-banner.is-dark .vinted-portal-banner__stats {
+  color: #b4c2cc;
+  border-top-color: #2f3a43;
+}
+
+.vinted-portal-banner.is-dark .vinted-portal-banner__detected-name {
+  border-top-color: #2f3a43;
+}
+
+.vinted-portal-banner.is-dark .vinted-portal-banner__close {
+  background: #232b31;
+  border-color: #36424c;
+  color: #b4c2cc;
+}
+
+.vinted-portal-banner.is-dark .vinted-portal-banner__close:hover {
+  background: #14363a;
+  border-color: #46c8d3;
+  color: #7ee7ef;
+}
+
+.vinted-portal-banner.is-dark .vinted-portal-banner__pill--ebay-sold {
+  background: #153523;
+  border-color: #235c3c;
+  color: #86efac;
+}
+
+.vinted-portal-banner.is-dark .vinted-portal-banner__pill--ebay {
+  background: #162b46;
+  border-color: #264c7d;
+  color: #93c5fd;
+}
+
+.vinted-portal-banner.is-dark .vinted-portal-banner__pill--grailed {
+  background: #262c32;
+  border-color: #3e4750;
+  color: #edf2f5;
+}
+
+.vinted-portal-banner.is-dark .vinted-portal-banner__pill--depop {
+  background: #3d1c1b;
+  border-color: #6e2d2b;
+  color: #fca5a5;
+}
+
+.vinted-portal-banner.is-dark .vinted-portal-banner__pill--vestiaire {
+  background: #3b2b14;
+  border-color: #6b4c1f;
+  color: #fcd34d;
+}
+
+.vinted-portal-banner.is-dark .vinted-portal-banner__pill--lens {
+  background: #14363a;
+  border-color: #215b63;
+  color: #7ee7ef;
 }

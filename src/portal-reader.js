@@ -242,14 +242,17 @@
 
     const portalMeta = PRICE_PORTALS.find((p) => p.id === ctx.portalId);
     const iconHtml = portalMeta && portalMeta.iconSvg ? portalMeta.iconSvg : '';
+    const accent = portalMeta && portalMeta.accent ? portalMeta.accent : 'grailed';
     const minStr = Math.round(stats.min).toLocaleString('pl-PL');
     const maxStr = Math.round(stats.max).toLocaleString('pl-PL');
 
     banner.innerHTML = `
       <div class="vinted-portal-banner__header">
         <div class="vinted-portal-banner__brand">
-          <span class="vinted-portal-banner__icon">${iconHtml}</span>
-          <span class="vinted-portal-banner__portal-name">${ctx.label}</span>
+          <span class="vinted-portal-banner__pill vinted-portal-banner__pill--${accent}">
+            <span class="vinted-portal-banner__icon">${iconHtml}</span>
+            <span>${ctx.label}</span>
+          </span>
           <span class="vinted-portal-banner__count">${stats.count} ofert</span>
         </div>
         <button type="button" class="vinted-portal-banner__close" title="Zamknij podsumowanie" aria-label="Zamknij">×</button>
@@ -259,14 +262,8 @@
         <strong class="vinted-portal-banner__avg">~${formatPln(stats.average)}</strong>
       </div>
       <div class="vinted-portal-banner__stats">
-        <div class="vinted-portal-banner__stat">
-          <span class="vinted-portal-banner__stat-label">Mediana</span>
-          <span class="vinted-portal-banner__stat-value">${formatPln(stats.median)}</span>
-        </div>
-        <div class="vinted-portal-banner__stat">
-          <span class="vinted-portal-banner__stat-label">Zakres cen</span>
-          <span class="vinted-portal-banner__stat-value">${minStr}–${maxStr} zł</span>
-        </div>
+        <span class="vinted-portal-banner__stat">Mediana: <strong>${formatPln(stats.median)}</strong></span>
+        <span class="vinted-portal-banner__stat">Zakres: <strong>${minStr}–${maxStr} zł</strong></span>
       </div>
     `;
 

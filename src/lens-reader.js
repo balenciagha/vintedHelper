@@ -342,14 +342,15 @@
     banner.innerHTML = `
       <div class="vinted-portal-banner__header">
         <div class="vinted-portal-banner__brand">
-          <span class="vinted-portal-banner__icon">
-            <svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true">
-              <rect width="20" height="20" rx="5" fill="#007782"/>
-              <path d="M5.5 10.4 8.4 13.3 14.7 7" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
-            </svg>
+          <span class="vinted-portal-banner__pill vinted-portal-banner__pill--lens">
+            <span class="vinted-portal-banner__icon">
+              <svg viewBox="0 0 20 20" width="15" height="15" aria-hidden="true">
+                <rect width="20" height="20" rx="5" fill="#007782"/>
+                <path d="M5.5 10.4 8.4 13.3 14.7 7" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+              </svg>
+            </span>
+            <span>Wpisano na Vinted</span>
           </span>
-          <span class="vinted-portal-banner__portal-name">Vinted Helper</span>
-          <span class="vinted-portal-banner__count">✓ Wpisano</span>
         </div>
         <button type="button" class="vinted-portal-banner__close" title="Zamknij" aria-label="Zamknij">×</button>
       </div>
