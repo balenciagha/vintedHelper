@@ -171,6 +171,15 @@ html.vinted-lens--disabled .vinted-price-bar {
   color: #007782;
 }
 
+.vinted-price-bar__edit-btn svg {
+  display: block;
+  transition: transform 0.16s ease;
+}
+
+.vinted-price-bar__edit-btn[aria-expanded="true"] svg {
+  transform: rotate(180deg);
+}
+
 .vinted-price-bar__input-wrap {
   position: relative;
   display: flex;
@@ -454,16 +463,18 @@ html.vinted-lens--disabled .vinted-price-bar {
 
 .vinted-helper-price-base::before {
   content: "(";
+  font-weight: 400 !important;
 }
 
 .vinted-helper-price-base::after {
   content: ")";
+  font-weight: 400 !important;
 }
 
 .vinted-helper-price-base,
-.vinted-helper-price-base *:not(svg):not(path) {
-  font-size: 15px !important;
-  font-weight: 700 !important;
+.vinted-helper-price-base *:not(svg):not(path):not(.vinted-helper-price-num) {
+  font-size: 14.5px !important;
+  font-weight: 400 !important;
   line-height: 1.25 !important;
   transition: color 0.18s ease;
 }
@@ -476,12 +487,22 @@ html.vinted-lens--disabled .vinted-price-bar {
 }
 
 .vinted-helper-price-fee,
-.vinted-helper-price-fee *:not(svg):not(path) {
-  font-size: 16.5px !important;
-  font-weight: 800 !important;
+.vinted-helper-price-fee *:not(svg):not(path):not(.vinted-helper-price-num) {
+  font-size: 14px !important;
+  font-weight: 400 !important;
   line-height: 1.25 !important;
   white-space: nowrap !important;
   transition: color 0.18s ease;
+}
+
+.vinted-helper-price-base .vinted-helper-price-num {
+  font-size: 15.5px !important;
+  font-weight: 700 !important;
+}
+
+.vinted-helper-price-fee .vinted-helper-price-num {
+  font-size: 17.5px !important;
+  font-weight: 700 !important;
 }
 
 .vinted-helper-price--good,

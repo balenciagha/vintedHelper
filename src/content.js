@@ -399,9 +399,16 @@
   }
 
   function clearVintedPriceStyling() {
+    document.querySelectorAll('[data-vinted-helper-bold-price="1"]').forEach((node) => {
+      const next = node.nextSibling;
+      if (next && next.nodeType === Node.TEXT_NODE && typeof node.dataset.origText === 'string') {
+        next.nodeValue = node.dataset.origText;
+      }
+      node.remove();
+    });
     document
       .querySelectorAll(
-        '.vinted-helper-price-row, .vinted-helper-price-row--nowrap, .vinted-helper-price-inline-item, .vinted-helper-price-base, .vinted-helper-price-fee, .vinted-helper-price--good, .vinted-helper-price--expensive'
+        '.vinted-helper-price-row, .vinted-helper-price-row--nowrap, .vinted-helper-price-inline-item, .vinted-helper-price-base, .vinted-helper-price-fee, .vinted-helper-price-num, .vinted-helper-price--good, .vinted-helper-price--expensive'
       )
       .forEach((el) => {
         el.classList.remove(
@@ -410,10 +417,70 @@
           'vinted-helper-price-inline-item',
           'vinted-helper-price-base',
           'vinted-helper-price-fee',
+          'vinted-helper-price-num',
           'vinted-helper-price--good',
           'vinted-helper-price--expensive'
         );
       });
+  }
+
+  function highlightPriceNumbersOnly(container) {
+    if (!container) {
+      return;
+    }
+
+    const priceTokenRe = /((?:[€£$]\s*\d[\d\s.,]*)|(?:\d[\d\s.,]*\s*(?:zł|PLN|€|EUR|£|GBP|\$|USD)))/i;
+
+    // Walk text nodes inside container, skipping strikethrough old prices and already-bolded spans
+    const walker = document.createTreeWalker(container, NodeFilter.SHOW_TEXT, null);
+    const textNodes = [];
+    let current;
+    while ((current = walker.nextNode())) {
+      const parent = current.parentElement;
+      if (!parent) continue;
+      if (parent.closest('[data-vinted-helper-bold-price="1"], del, s, strike')) continue;
+      try {
+        const dec = window.getComputedStyle(parent).textDecorationLine || '';
+        if (dec.includes('line-through')) continue;
+      } catch {
+        // Ignore
+      }
+      if (priceTokenRe.test(current.nodeValue || '')) {
+        textNodes.push(current);
+      }
+    }
+
+    for (const textNode of textNodes) {
+      const raw = textNode.nodeValue || '';
+      const match = priceTokenRe.exec(raw);
+      if (!match) continue;
+
+      const matchedPrice = match[1];
+      const trimmedRaw = raw.trim();
+
+      // If this text node is ONLY the price itself, just bold its parent element cleanly
+      if (trimmedRaw === matchedPrice.trim() && textNode.parentElement && textNode.parentElement !== container) {
+        textNode.parentElement.classList.add('vinted-helper-price-num');
+        continue;
+      }
+
+      // If the text node contains BOTH the price and extra text (e.g. "278,26 zł łącznie z opłatą Vinted"),
+      // insert a bold <strong> before the original textNode so React's textNode stays intact.
+      const before = raw.slice(0, match.index);
+      const after = raw.slice(match.index + matchedPrice.length);
+      if (before.trim()) {
+        continue;
+      }
+
+      const strong = document.createElement('strong');
+      strong.className = 'vinted-helper-price-num';
+      strong.setAttribute('data-vinted-helper-bold-price', '1');
+      strong.dataset.origText = raw;
+      strong.textContent = matchedPrice;
+
+      textNode.nodeValue = after;
+      textNode.parentNode.insertBefore(strong, textNode);
+    }
   }
 
   function findLowestCommonAncestor(elA, elB) {
@@ -517,10 +584,12 @@
     const targets = [];
     if (baseEl) {
       baseEl.classList.add('vinted-helper-price-base');
+      highlightPriceNumbersOnly(baseEl);
       targets.push(baseEl);
     }
     if (feeEl && feeEl !== baseEl) {
       feeEl.classList.add('vinted-helper-price-fee');
+      highlightPriceNumbersOnly(feeEl);
       targets.push(feeEl);
 
       // Put "(base price) total price with fee" cleanly on one horizontal line
@@ -1178,8 +1247,8 @@
         <div class="vinted-price-bar__actions">
           <span class="vinted-price-bar__status is-hidden"></span>
           <button type="button" class="vinted-price-bar__edit-btn" title="Zmień wyszukiwaną nazwę" aria-label="Zmień wyszukiwaną nazwę" aria-expanded="false">
-            <svg viewBox="0 0 20 20" width="13" height="13" aria-hidden="true">
-              <path fill="currentColor" d="M14.85 2.85a2.12 2.12 0 0 1 3 3L7.1 16.6a1.5 1.5 0 0 1-.67.39l-3.2.8a.6.6 0 0 1-.73-.73l.8-3.2a1.5 1.5 0 0 1 .39-.67L14.85 2.85Zm1.94 1.06a.62.62 0 0 0-.88 0L5.16 14.66l-.48 1.92 1.92-.48L17.35 5.35a.62.62 0 0 0 0-.88l-.56-.56Z"/>
+            <svg viewBox="0 0 20 20" width="14" height="14" aria-hidden="true">
+              <path d="M5.5 7.75 10 12.25l4.5-4.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
             </svg>
           </button>
         </div>
