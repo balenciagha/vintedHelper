@@ -796,7 +796,9 @@
       inputEl.placeholder = 'Czytam nazwę…';
     }
     if (statusChip) {
-      statusChip.textContent = 'Czytam nazwę…';
+      statusChip.textContent = '';
+      statusChip.title = 'Czytam nazwę…';
+      statusChip.setAttribute('aria-label', 'Czytam nazwę…');
       statusChip.classList.remove('is-hidden');
       statusChip.classList.add('is-loading');
     }
