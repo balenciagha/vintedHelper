@@ -401,11 +401,12 @@
   function clearVintedPriceStyling() {
     document
       .querySelectorAll(
-        '.vinted-helper-price-row, .vinted-helper-price-inline-item, .vinted-helper-price-base, .vinted-helper-price-fee, .vinted-helper-price--good, .vinted-helper-price--expensive'
+        '.vinted-helper-price-row, .vinted-helper-price-row--nowrap, .vinted-helper-price-inline-item, .vinted-helper-price-base, .vinted-helper-price-fee, .vinted-helper-price--good, .vinted-helper-price--expensive'
       )
       .forEach((el) => {
         el.classList.remove(
           'vinted-helper-price-row',
+          'vinted-helper-price-row--nowrap',
           'vinted-helper-price-inline-item',
           'vinted-helper-price-base',
           'vinted-helper-price-fee',
@@ -530,6 +531,9 @@
           const feeItem = getDirectChildOf(sharedRow, feeEl);
           if (baseItem && feeItem && baseItem !== feeItem) {
             sharedRow.classList.add('vinted-helper-price-row');
+            if (sharedRow.children.length === 2) {
+              sharedRow.classList.add('vinted-helper-price-row--nowrap');
+            }
             baseItem.classList.add('vinted-helper-price-inline-item');
             feeItem.classList.add('vinted-helper-price-inline-item');
           }
