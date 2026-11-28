@@ -150,8 +150,33 @@ html.vinted-lens--disabled .vinted-price-bar {
   flex-shrink: 0;
 }
 
-.vinted-price-bar__status.is-hidden {
+.vinted-price-bar__status.is-hidden,
+.vinted-price-bar__retry.is-hidden {
   display: none;
+}
+
+.vinted-price-bar__retry {
+  display: inline-flex;
+  align-items: center;
+  height: 24px;
+  padding: 0 9px;
+  border: 1px solid #b8d8dc;
+  border-radius: 999px;
+  background: #e6f4f5;
+  color: #006670;
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1;
+  white-space: nowrap;
+  flex-shrink: 0;
+  cursor: pointer;
+  transition: background-color 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+}
+
+.vinted-price-bar__retry:hover {
+  background: #007782;
+  border-color: #007782;
+  color: #ffffff;
 }
 
 .vinted-price-bar__edit-btn {
@@ -354,6 +379,11 @@ html.vinted-lens--disabled .vinted-price-bar {
   line-height: 1;
   cursor: pointer;
   transition: transform 0.12s ease, filter 0.12s ease, box-shadow 0.12s ease;
+}
+
+.vinted-price-pill.has-price,
+.vinted-price-pill.has-price .vinted-price-pill__name {
+  font-weight: 700;
 }
 
 .vinted-price-pill__icon {
@@ -570,6 +600,18 @@ html.vinted-lens--dark-mode .vinted-price-bar__dropdown-btn[aria-expanded="true"
 html.vinted-lens--dark-mode .vinted-price-bar__status {
   background: #14363a;
   color: #7ee7ef;
+}
+
+html.vinted-lens--dark-mode .vinted-price-bar__retry {
+  background: #14363a;
+  border-color: #215b63;
+  color: #7ee7ef;
+}
+
+html.vinted-lens--dark-mode .vinted-price-bar__retry:hover {
+  background: #007782;
+  border-color: #007782;
+  color: #ffffff;
 }
 
 html.vinted-lens--dark-mode .vinted-price-bar__edit-btn {

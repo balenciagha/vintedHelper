@@ -238,18 +238,20 @@ async function cancelPreviousAutoIdentifyForTab(sourceTabId) {
   }
 }
 
-async function handleAutoIdentifyWithLens(imageUrl, itemPath, sourceTabId, sourceWindowId) {
+async function handleAutoIdentifyWithLens(imageUrl, itemPath, sourceTabId, sourceWindowId, force = false) {
   if (!isValidHttpUrl(imageUrl) || !itemPath || typeof sourceTabId !== 'number') {
     return { ok: false };
   }
 
-  const cached = await getCachedLensName(itemPath);
-  if (cached && cached.bestName) {
-    return { ok: true, cached };
+  if (!force) {
+    const cached = await getCachedLensName(itemPath);
+    if (cached && cached.bestName) {
+      return { ok: true, cached };
+    }
   }
 
   const settings = await getSettings();
-  if (!settings.enabled || !settings.autoIdentifyWithLens) {
+  if (!settings.enabled || (!force && !settings.autoIdentifyWithLens)) {
     return { ok: false, disabled: true };
   }
 
@@ -1065,7 +1067,8 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       message.imageUrl,
       message.itemPath,
       sender && sender.tab ? sender.tab.id : undefined,
-      sender && sender.tab ? sender.tab.windowId : undefined
+      sender && sender.tab ? sender.tab.windowId : undefined,
+      Boolean(message.force)
     )
       .then((result) => sendResponse(result))
       .catch((err) => sendResponse({ ok: false, error: String(err) }));

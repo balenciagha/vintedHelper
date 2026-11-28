@@ -598,27 +598,35 @@
     return title || brand || '';
   }
 
-  function findPrimaryItemPhotoUrl() {
+  function findGalleryPhotoUrls() {
     const images = Array.from(document.querySelectorAll('img'));
-    let bestUrl = null;
-    let bestArea = 0;
+    const entries = [];
+    const seen = new Set();
 
     for (const img of images) {
       if (!img.isConnected) continue;
       const url = extractBestImageUrl(img);
-      if (!url || !isVintedCdnUrl(url) || isAvatarOrUiImage(img, url)) continue;
+      if (!url || seen.has(url) || !isVintedCdnUrl(url) || isAvatarOrUiImage(img, url)) continue;
       if (classifyPhotoContext(img) !== 'gallery') continue;
 
       const rect = img.getBoundingClientRect();
       if (rect.width < MIN_PHOTO_EDGE || rect.height < MIN_PHOTO_EDGE) continue;
-      const area = rect.width * rect.height;
-      if (area > bestArea) {
-        bestArea = area;
-        bestUrl = url;
-      }
+      seen.add(url);
+      entries.push({ url, area: rect.width * rect.height });
     }
 
-    return bestUrl;
+    entries.sort((a, b) => b.area - a.area);
+    return entries.map((item) => item.url);
+  }
+
+  function findPrimaryItemPhotoUrl(attemptIndex = 0) {
+    const urls = findGalleryPhotoUrls();
+    if (urls.length === 0) {
+      return null;
+    }
+    // Retry #0 and #1 use primary photo; subsequent retries cycle other gallery photos
+    const idx = attemptIndex <= 1 ? 0 : (attemptIndex - 1) % urls.length;
+    return urls[idx];
   }
 
   function renderNameDropdown(bar, names, activeValue) {
@@ -698,6 +706,7 @@
     }
     const inputEl = bar.querySelector('.vinted-price-bar__input');
     const statusChip = bar.querySelector('.vinted-price-bar__status');
+    const retryBtn = bar.querySelector('.vinted-price-bar__retry');
     const editBtn = bar.querySelector('.vinted-price-bar__edit-btn');
 
     bar.dataset.autoIdentifyStarted = '1';
@@ -718,34 +727,72 @@
       statusChip.classList.remove('is-loading');
     }
 
+    if (retryBtn) {
+      retryBtn.classList.add('is-hidden');
+    }
+
     const allNames = [payload.bestName, ...(payload.suggestions || [])].slice(0, 5);
     renderNameDropdown(bar, allNames, payload.bestName);
 
     requestPriceEstimates(bar, payload.bestName, false);
   }
 
-  function startAutoLensIdentify(bar) {
-    if (!bar || !bar.isConnected || bar.dataset.autoIdentifyStarted === '1') {
+  function showLensRetryButton(bar) {
+    if (!bar || !bar.isConnected) {
       return;
     }
-    if (!settings.enabled || !settings.autoIdentifyWithLens) {
+    const statusChip = bar.querySelector('.vinted-price-bar__status');
+    const retryBtn = bar.querySelector('.vinted-price-bar__retry');
+    const inputEl = bar.querySelector('.vinted-price-bar__input');
+
+    if (statusChip) {
+      statusChip.classList.add('is-hidden');
+      statusChip.classList.remove('is-loading');
+    }
+    if (retryBtn) {
+      retryBtn.classList.remove('is-hidden');
+    }
+    if (inputEl && !inputEl.value) {
+      inputEl.placeholder = 'Nie udało się odczytać — spróbuj ponownie lub wpisz nazwę...';
+    }
+  }
+
+  function startAutoLensIdentify(bar, force = false) {
+    if (!bar || !bar.isConnected) {
+      return;
+    }
+    if (!force && bar.dataset.autoIdentifyStarted === '1') {
+      return;
+    }
+    if (!settings.enabled || (!force && !settings.autoIdentifyWithLens)) {
       return;
     }
 
     const inputEl = bar.querySelector('.vinted-price-bar__input');
     const statusChip = bar.querySelector('.vinted-price-bar__status');
-    if (inputEl && (inputEl.value.trim() || inputEl.dataset.userEdited === '1')) {
+    const retryBtn = bar.querySelector('.vinted-price-bar__retry');
+
+    if (!force && inputEl && (inputEl.value.trim() || inputEl.dataset.userEdited === '1')) {
       bar.dataset.autoIdentifyStarted = '1';
       return;
     }
 
-    const photoUrl = findPrimaryItemPhotoUrl();
+    const attemptIndex = Number(bar.dataset.lensAttempts || '0');
+    const photoUrl = findPrimaryItemPhotoUrl(attemptIndex);
     if (!photoUrl) {
+      if (force) {
+        showLensRetryButton(bar);
+      }
       return;
     }
 
     bar.dataset.autoIdentifyStarted = '1';
-    if (inputEl) {
+    bar.dataset.lensAttempts = String(attemptIndex + 1);
+
+    if (retryBtn) {
+      retryBtn.classList.add('is-hidden');
+    }
+    if (inputEl && !inputEl.value) {
       inputEl.placeholder = 'Czytam nazwę…';
     }
     if (statusChip) {
@@ -759,7 +806,8 @@
         {
           type: 'AUTO_IDENTIFY_WITH_LENS',
           imageUrl: photoUrl,
-          itemPath: bar.dataset.itemPath || location.pathname
+          itemPath: bar.dataset.itemPath || location.pathname,
+          force
         },
         (response) => {
           void chrome.runtime.lastError;
@@ -769,21 +817,12 @@
           if (response && response.ok && response.cached && response.cached.bestName) {
             applyLensIdentificationToBar(bar, response.cached);
           } else if (!response || !response.ok) {
-            if (statusChip) {
-              statusChip.classList.add('is-hidden');
-              statusChip.classList.remove('is-loading');
-            }
-            if (inputEl && !inputEl.value) {
-              inputEl.placeholder = 'Kliknij ikonę aparatu na zdjęciu lub wpisz nazwę...';
-            }
+            showLensRetryButton(bar);
           }
         }
       );
     } catch {
-      if (statusChip) {
-        statusChip.classList.add('is-hidden');
-        statusChip.classList.remove('is-loading');
-      }
+      showLensRetryButton(bar);
     }
   }
 
@@ -951,6 +990,7 @@
 
       const stats = localPriceStats.get(getStatsCacheKey(portalId, query));
       if (stats && stats.status === 'ok' && typeof stats.average === 'number') {
+        pill.classList.add('has-price');
         priceSpan.textContent = `~${formatPln(stats.average)}`;
         priceSpan.className = 'vinted-price-pill__price is-visible';
         pill.title =
@@ -959,14 +999,17 @@
           `Zakres: ${formatPln(stats.min)}–${formatPln(stats.max)} (${stats.count} ofert)\n` +
           `Kliknij, aby zobaczyć szczegóły`;
       } else if (loadingPortalIds.has(portalId)) {
+        pill.classList.remove('has-price');
         priceSpan.textContent = '…';
         priceSpan.className = 'vinted-price-pill__price is-loading';
         pill.title = `${portal.title} (pobieranie średniej ceny...)`;
       } else if (stats && stats.status === 'login_required') {
+        pill.classList.remove('has-price');
         priceSpan.textContent = 'zaloguj';
         priceSpan.className = 'vinted-price-pill__price is-visible';
         pill.title = 'eBay wymaga zalogowania w Brave, aby oglądać oferty Sold';
       } else {
+        pill.classList.remove('has-price');
         priceSpan.textContent = '';
         priceSpan.className = 'vinted-price-pill__price';
         pill.title = `${portal.title} (kliknij, aby sprawdzić i policzyć średnią)`;
@@ -1127,6 +1170,7 @@
         </span>
         <div class="vinted-price-bar__actions">
           <span class="vinted-price-bar__status is-hidden"></span>
+          <button type="button" class="vinted-price-bar__retry is-hidden" title="Spróbuj ponownie odczytać nazwę ze zdjęcia w Google Lens">↻ Spróbuj ponownie</button>
           <button type="button" class="vinted-price-bar__edit-btn" title="Zmień wyszukiwaną nazwę" aria-label="Zmień wyszukiwaną nazwę" aria-expanded="false">
             <svg viewBox="0 0 20 20" width="14" height="14" aria-hidden="true">
               <path d="M5.5 7.75 10 12.25l4.5-4.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
@@ -1157,6 +1201,7 @@
 
     const inputWrap = bar.querySelector('.vinted-price-bar__input-wrap');
     const editBtn = bar.querySelector('.vinted-price-bar__edit-btn');
+    const retryBtn = bar.querySelector('.vinted-price-bar__retry');
     const inputEl = bar.querySelector('.vinted-price-bar__input');
     const clearBtn = bar.querySelector('.vinted-price-bar__clear');
     const statusChip = bar.querySelector('.vinted-price-bar__status');
@@ -1184,6 +1229,12 @@
       e.stopPropagation();
       const willOpen = inputWrap.classList.contains('is-collapsed');
       setEditorOpen(willOpen);
+    });
+
+    retryBtn.addEventListener('click', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      startAutoLensIdentify(bar, true);
     });
 
     dropdownBtn.addEventListener('click', (e) => {
@@ -1466,15 +1517,7 @@
     if (message.type === 'LENS_IDENTIFY_FAILED') {
       const bar = document.querySelector(`[${PRICE_BAR_ATTR}="1"]`);
       if (bar && (!message.itemPath || bar.dataset.itemPath === message.itemPath)) {
-        const statusChip = bar.querySelector('.vinted-price-bar__status');
-        const inputEl = bar.querySelector('.vinted-price-bar__input');
-        if (statusChip) {
-          statusChip.classList.add('is-hidden');
-          statusChip.classList.remove('is-loading');
-        }
-        if (inputEl && !inputEl.value) {
-          inputEl.placeholder = 'Kliknij ikonę aparatu na zdjęciu lub wpisz nazwę...';
-        }
+        showLensRetryButton(bar);
       }
     }
   });
