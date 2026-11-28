@@ -748,6 +748,7 @@
     }
     const inputEl = bar.querySelector('.vinted-price-bar__input');
     const statusChip = bar.querySelector('.vinted-price-bar__status');
+    const editBtn = bar.querySelector('.vinted-price-bar__edit-btn');
 
     bar.dataset.autoIdentifyStarted = '1';
 
@@ -756,6 +757,10 @@
       inputEl.placeholder = 'Nazwa przedmiotu (EN)...';
       inputEl.dataset.userEdited = '1';
       inputEl.dataset.fromLens = '1';
+    }
+
+    if (editBtn) {
+      editBtn.title = `Zmień nazwę (aktualnie: ${payload.bestName})`;
     }
 
     if (statusChip) {
@@ -1172,9 +1177,14 @@
         </span>
         <div class="vinted-price-bar__actions">
           <span class="vinted-price-bar__status is-hidden"></span>
+          <button type="button" class="vinted-price-bar__edit-btn" title="Zmień wyszukiwaną nazwę" aria-label="Zmień wyszukiwaną nazwę" aria-expanded="false">
+            <svg viewBox="0 0 20 20" width="13" height="13" aria-hidden="true">
+              <path fill="currentColor" d="M14.85 2.85a2.12 2.12 0 0 1 3 3L7.1 16.6a1.5 1.5 0 0 1-.67.39l-3.2.8a.6.6 0 0 1-.73-.73l.8-3.2a1.5 1.5 0 0 1 .39-.67L14.85 2.85Zm1.94 1.06a.62.62 0 0 0-.88 0L5.16 14.66l-.48 1.92 1.92-.48L17.35 5.35a.62.62 0 0 0 0-.88l-.56-.56Z"/>
+            </svg>
+          </button>
         </div>
       </div>
-      <div class="vinted-price-bar__input-wrap">
+      <div class="vinted-price-bar__input-wrap is-collapsed">
         <input
           type="text"
           class="vinted-price-bar__input"
@@ -1195,6 +1205,8 @@
       <div class="vinted-price-bar__summary is-empty"></div>
     `;
 
+    const inputWrap = bar.querySelector('.vinted-price-bar__input-wrap');
+    const editBtn = bar.querySelector('.vinted-price-bar__edit-btn');
     const inputEl = bar.querySelector('.vinted-price-bar__input');
     const clearBtn = bar.querySelector('.vinted-price-bar__clear');
     const statusChip = bar.querySelector('.vinted-price-bar__status');
@@ -1206,6 +1218,23 @@
       dropdownMenu.classList.add('is-hidden');
       dropdownBtn.setAttribute('aria-expanded', 'false');
     };
+
+    const setEditorOpen = (open) => {
+      inputWrap.classList.toggle('is-collapsed', !open);
+      editBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
+      if (!open) {
+        closeDropdown();
+      } else {
+        inputEl.focus();
+      }
+    };
+
+    editBtn.addEventListener('click', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      const willOpen = inputWrap.classList.contains('is-collapsed');
+      setEditorOpen(willOpen);
+    });
 
     dropdownBtn.addEventListener('click', (e) => {
       e.preventDefault();
@@ -1221,6 +1250,9 @@
     inputEl.addEventListener('input', () => {
       inputEl.dataset.userEdited = '1';
       closeDropdown();
+      editBtn.title = inputEl.value.trim()
+        ? `Zmień nazwę (aktualnie: ${inputEl.value.trim()})`
+        : 'Zmień wyszukiwaną nazwę';
       clearTimeout(priceInputDebounce);
       priceInputDebounce = setTimeout(() => {
         if (bar.isConnected) {
@@ -1231,12 +1263,17 @@
 
     inputEl.addEventListener('keydown', (e) => {
       if (e.key === 'Escape') {
-        closeDropdown();
+        if (!dropdownMenu.classList.contains('is-hidden')) {
+          closeDropdown();
+        } else {
+          setEditorOpen(false);
+        }
         return;
       }
       if (e.key === 'Enter') {
         e.preventDefault();
         closeDropdown();
+        setEditorOpen(false);
         const firstPill = pillsWrap.querySelector('.vinted-price-pill');
         const q = cleanText(inputEl.value) || extractItemQuery();
         if (firstPill && q) {

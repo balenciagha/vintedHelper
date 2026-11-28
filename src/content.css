@@ -149,11 +149,37 @@ html.vinted-lens--disabled .vinted-price-bar {
   display: none;
 }
 
+.vinted-price-bar__edit-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 1px solid #d5dfe4;
+  border-radius: 6px;
+  background: #ffffff;
+  color: #5a6770;
+  cursor: pointer;
+  transition: background-color 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+}
+
+.vinted-price-bar__edit-btn:hover,
+.vinted-price-bar__edit-btn[aria-expanded="true"] {
+  background: #e6f4f5;
+  border-color: #007782;
+  color: #007782;
+}
+
 .vinted-price-bar__input-wrap {
   position: relative;
   display: flex;
   align-items: center;
   margin-bottom: 9px;
+}
+
+.vinted-price-bar__input-wrap.is-collapsed {
+  display: none;
 }
 
 .vinted-price-bar__input {
@@ -584,6 +610,19 @@ html.vinted-lens--dark-mode .vinted-price-bar__dropdown-btn[aria-expanded="true"
 
 html.vinted-lens--dark-mode .vinted-price-bar__status {
   background: #14363a;
+  color: #7ee7ef;
+}
+
+html.vinted-lens--dark-mode .vinted-price-bar__edit-btn {
+  background: #232b31;
+  border-color: #36424c;
+  color: #b4c2cc;
+}
+
+html.vinted-lens--dark-mode .vinted-price-bar__edit-btn:hover,
+html.vinted-lens--dark-mode .vinted-price-bar__edit-btn[aria-expanded="true"] {
+  background: #14363a;
+  border-color: #46c8d3;
   color: #7ee7ef;
 }
 
