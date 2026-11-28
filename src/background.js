@@ -5,6 +5,7 @@ const {
   VINTED_URL_PATTERNS,
   normalizeSettings,
   buildLensUrl,
+  buildPortalUrl,
   isValidHttpUrl
 } = self.VintedLensShared;
 
@@ -305,23 +306,22 @@ async function openInPopupWindow(lensUrl, settings, sourceWindowId) {
   }
 }
 
-async function openGoogleLens(imageUrl, options = {}) {
-  if (!isValidHttpUrl(imageUrl)) {
-    return { ok: false, error: 'Nieprawidłowy adres URL zdjęcia.' };
+async function openLookupUrl(targetUrl, options = {}) {
+  if (!isValidHttpUrl(targetUrl)) {
+    return { ok: false, error: 'Nieprawidłowy adres URL.' };
   }
 
   cancelScheduledAutoClose();
 
   const settings = await getSettings();
   const mode = options.modeOverride || settings.openMode;
-  const lensUrl = buildLensUrl(imageUrl);
 
   try {
     if (mode === 'popup') {
-      await openInPopupWindow(lensUrl, settings, options.windowId);
+      await openInPopupWindow(targetUrl, settings, options.windowId);
     } else if (mode === 'tab-background') {
       const createdTab = await chrome.tabs.create({
-        url: lensUrl,
+        url: targetUrl,
         active: false,
         windowId: options.windowId,
         index: typeof options.tabIndex === 'number' ? options.tabIndex + 1 : undefined
@@ -337,7 +337,7 @@ async function openGoogleLens(imageUrl, options = {}) {
       }
     } else {
       const createdTab = await chrome.tabs.create({
-        url: lensUrl,
+        url: targetUrl,
         active: true,
         windowId: options.windowId,
         index: typeof options.tabIndex === 'number' ? options.tabIndex + 1 : undefined
@@ -356,6 +356,21 @@ async function openGoogleLens(imageUrl, options = {}) {
   } catch (err) {
     return { ok: false, error: err instanceof Error ? err.message : String(err) };
   }
+}
+
+async function openGoogleLens(imageUrl, options = {}) {
+  if (!isValidHttpUrl(imageUrl)) {
+    return { ok: false, error: 'Nieprawidłowy adres URL zdjęcia.' };
+  }
+  return openLookupUrl(buildLensUrl(imageUrl), options);
+}
+
+async function openPortalSearch(portalId, query, options = {}) {
+  const portalUrl = buildPortalUrl(portalId, query);
+  if (!portalUrl) {
+    return { ok: false, error: 'Nieprawidłowy portal lub puste zapytanie.' };
+  }
+  return openLookupUrl(portalUrl, options);
 }
 
 chrome.contextMenus.onClicked.addListener(async (info, tab) => {
@@ -377,6 +392,19 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
 
   if (message.type === 'OPEN_GOOGLE_LENS') {
     openGoogleLens(message.imageUrl, {
+      modeOverride: message.modeOverride,
+      tabId: sender && sender.tab ? sender.tab.id : undefined,
+      windowId: sender && sender.tab ? sender.tab.windowId : undefined,
+      tabIndex: sender && sender.tab ? sender.tab.index : undefined
+    })
+      .then((result) => sendResponse(result))
+      .catch((err) => sendResponse({ ok: false, error: String(err) }));
+
+    return true;
+  }
+
+  if (message.type === 'OPEN_PORTAL_SEARCH') {
+    openPortalSearch(message.portalId, message.query, {
       modeOverride: message.modeOverride,
       tabId: sender && sender.tab ? sender.tab.id : undefined,
       windowId: sender && sender.tab ? sender.tab.windowId : undefined,

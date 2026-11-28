@@ -85,6 +85,182 @@ html.vinted-lens--hover-only .vinted-lens-btn:focus-visible {
 }
 
 /* Disabled mode */
-html.vinted-lens--disabled .vinted-lens-btn {
+html.vinted-lens--disabled .vinted-lens-btn,
+html.vinted-lens--disabled .vinted-price-bar {
   display: none !important;
+}
+
+/* Price comparison bar on item page */
+.vinted-price-bar {
+  margin: 12px 0;
+  padding: 11px 12px;
+  border: 1px solid #dde4e8;
+  border-radius: 10px;
+  background: #f8fafb;
+  color: #15191c;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  box-sizing: border-box;
+}
+
+.vinted-price-bar * {
+  box-sizing: border-box;
+}
+
+.vinted-price-bar__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.vinted-price-bar__title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 700;
+  color: #007782;
+  letter-spacing: 0.01em;
+}
+
+.vinted-price-bar__icon {
+  display: block;
+  flex-shrink: 0;
+}
+
+.vinted-price-bar__reset {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 1px solid #d5dfe4;
+  border-radius: 6px;
+  background: #ffffff;
+  color: #4d5a63;
+  font-size: 13px;
+  line-height: 1;
+  cursor: pointer;
+  transition: background-color 0.14s ease, color 0.14s ease, border-color 0.14s ease;
+}
+
+.vinted-price-bar__reset:hover {
+  background: #e6f4f5;
+  border-color: #007782;
+  color: #007782;
+}
+
+.vinted-price-bar__input-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+  margin-bottom: 9px;
+}
+
+.vinted-price-bar__input {
+  width: 100%;
+  height: 34px;
+  padding: 0 30px 0 10px;
+  border: 1px solid #cfd9df;
+  border-radius: 8px;
+  background: #ffffff;
+  color: #15191c;
+  font-size: 13px;
+  outline: none;
+  transition: border-color 0.14s ease, box-shadow 0.14s ease;
+}
+
+.vinted-price-bar__input:focus {
+  border-color: #007782;
+  box-shadow: 0 0 0 2px rgba(0, 119, 130, 0.16);
+}
+
+.vinted-price-bar__clear {
+  position: absolute;
+  right: 6px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  background: transparent;
+  color: #6b7780;
+  font-size: 16px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.vinted-price-bar__clear:hover {
+  background: #edf2f5;
+  color: #15191c;
+}
+
+.vinted-price-bar__pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.vinted-price-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 28px;
+  padding: 0 10px;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1;
+  cursor: pointer;
+  transition: transform 0.12s ease, filter 0.12s ease, box-shadow 0.12s ease;
+}
+
+.vinted-price-pill:hover {
+  transform: translateY(-1px);
+  filter: brightness(0.95);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.1);
+}
+
+.vinted-price-pill:active {
+  transform: scale(0.97);
+}
+
+.vinted-price-pill--loading {
+  opacity: 0.72;
+}
+
+.vinted-price-pill--ebay-sold {
+  background: #e7f6ec;
+  border-color: #b7e3c5;
+  color: #136f3a;
+}
+
+.vinted-price-pill--ebay {
+  background: #e8f1fd;
+  border-color: #bfd7fb;
+  color: #1558c0;
+}
+
+.vinted-price-pill--grailed {
+  background: #eceef0;
+  border-color: #cfd5db;
+  color: #181c20;
+}
+
+.vinted-price-pill--depop {
+  background: #fdeceb;
+  border-color: #f8c6c3;
+  color: #c2271d;
+}
+
+.vinted-price-pill--vestiaire {
+  background: #fdf4e4;
+  border-color: #f3d7a3;
+  color: #9a5d07;
 }

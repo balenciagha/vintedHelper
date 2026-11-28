@@ -4,12 +4,27 @@
   }
   window.__vintedLensHelperInitialized = true;
 
-  const { DEFAULT_SETTINGS, normalizeSettings, isValidHttpUrl } = window.VintedLensShared;
+  const { PRICE_PORTALS, DEFAULT_SETTINGS, normalizeSettings, isValidHttpUrl } = window.VintedLensShared;
 
   const BTN_ATTR = 'data-vinted-lens-btn';
   const HOST_ATTR = 'data-vinted-lens-host';
   const IMG_BOUND_ATTR = 'data-vinted-lens-bound';
+  const PRICE_BAR_ATTR = 'data-vinted-lens-price-bar';
   const MIN_PHOTO_EDGE = 88;
+
+  const GENERIC_BRANDS = new Set([
+    'bez marki',
+    'no brand',
+    'unbranded',
+    'sans marque',
+    'ohne marke',
+    'senza marca',
+    'sin marca',
+    'inne',
+    'other',
+    'sonstiges',
+    'autre'
+  ]);
 
   const LENS_SVG = `
     <svg class="vinted-lens-btn__icon" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" focusable="false">
@@ -361,6 +376,303 @@
     document.querySelectorAll(`[${IMG_BOUND_ATTR}="1"]`).forEach((img) => {
       img.removeAttribute(IMG_BOUND_ATTR);
     });
+    removePriceBar();
+  }
+
+  function removePriceBar() {
+    document.querySelectorAll(`[${PRICE_BAR_ATTR}="1"]`).forEach((bar) => bar.remove());
+  }
+
+  function extractJsonLdProduct() {
+    const scripts = document.querySelectorAll('script[type="application/ld+json"]');
+    for (const script of scripts) {
+      try {
+        const parsed = JSON.parse(script.textContent || '');
+        const items = Array.isArray(parsed) ? parsed : [parsed];
+        for (const item of items) {
+          if (item && item['@type'] === 'Product') {
+            const name = typeof item.name === 'string' ? item.name.trim() : '';
+            let brand = '';
+            if (typeof item.brand === 'string') {
+              brand = item.brand.trim();
+            } else if (item.brand && typeof item.brand.name === 'string') {
+              brand = item.brand.name.trim();
+            }
+            if (name || brand) {
+              return { name, brand };
+            }
+          }
+        }
+      } catch {
+        // Ignore malformed JSON-LD blocks
+      }
+    }
+    return { name: '', brand: '' };
+  }
+
+  function cleanText(value) {
+    return typeof value === 'string' ? value.replace(/\s+/g, ' ').trim() : '';
+  }
+
+  function extractItemQuery() {
+    const jsonLd = extractJsonLdProduct();
+
+    // 1. Title from DOM (preferring Vinted summary plugin h1)
+    let title = '';
+    const titleSelectors = [
+      '[data-testid="item-page-summary-plugin"] h1',
+      '[data-testid="item-title"]',
+      'h1[itemprop="name"]',
+      'main h1',
+      'h1'
+    ];
+    for (const sel of titleSelectors) {
+      const el = document.querySelector(sel);
+      const text = cleanText(el ? el.textContent : '');
+      if (text && text.length >= 2) {
+        title = text;
+        break;
+      }
+    }
+    if (!title && jsonLd.name) {
+      title = cleanText(jsonLd.name);
+    }
+    if (!title) {
+      const ogTitle = document.querySelector('meta[property="og:title"]');
+      const rawOg = cleanText(ogTitle ? ogTitle.getAttribute('content') : document.title);
+      title = rawOg.replace(/\s*[\|\-–]\s*Vinted.*$/i, '').trim();
+    }
+
+    // 2. Brand from DOM or JSON-LD
+    let brand = '';
+    const brandSelectors = [
+      '[data-testid="item-attributes-brand"] [itemprop="name"]',
+      '[data-testid="item-attributes-brand"] a',
+      '[itemprop="brand"] [itemprop="name"]',
+      '[itemprop="brand"]',
+      '[data-testid="item-page-summary-plugin"] a[href*="/brand/"]',
+      'main a[href*="/brand/"]'
+    ];
+    for (const sel of brandSelectors) {
+      const el = document.querySelector(sel);
+      const text = cleanText(el ? el.textContent : '');
+      if (text && text.length >= 2 && text.length <= 50) {
+        brand = text;
+        break;
+      }
+    }
+    if (!brand && jsonLd.brand) {
+      brand = cleanText(jsonLd.brand);
+    }
+
+    if (brand && GENERIC_BRANDS.has(brand.toLowerCase())) {
+      brand = '';
+    }
+
+    if (brand && title) {
+      if (title.toLowerCase().includes(brand.toLowerCase())) {
+        return title;
+      }
+      return `${brand} ${title}`;
+    }
+
+    return title || brand || '';
+  }
+
+  function getActivePortals() {
+    const enabledMap = settings.enabledPortals || {};
+    return PRICE_PORTALS.filter((portal) => enabledMap[portal.id] !== false);
+  }
+
+  function findPriceBarAnchor() {
+    const summaryPlugin = document.querySelector('[data-testid="item-page-summary-plugin"]');
+    if (summaryPlugin && summaryPlugin.parentElement) {
+      return { node: summaryPlugin, position: 'afterend' };
+    }
+
+    const priceContainer = document.querySelector(
+      '[data-testid="item-sidebar-price-container"], [data-testid="item-price"]'
+    );
+    if (priceContainer && priceContainer.parentElement) {
+      return { node: priceContainer, position: 'afterend' };
+    }
+
+    const heading = document.querySelector('main h1, h1');
+    if (heading && heading.parentElement) {
+      return { node: heading.parentElement, position: 'afterend' };
+    }
+
+    return null;
+  }
+
+  function triggerPortalSearch(portalId, query, buttonEl, event) {
+    const trimmed = cleanText(query);
+    if (!trimmed) {
+      return;
+    }
+
+    const modeOverride = event && (event.ctrlKey || event.metaKey)
+      ? 'tab-background'
+      : event && event.shiftKey
+        ? 'tab-active'
+        : undefined;
+
+    if (buttonEl) {
+      buttonEl.classList.add('vinted-price-pill--loading');
+    }
+
+    try {
+      chrome.runtime.sendMessage(
+        {
+          type: 'OPEN_PORTAL_SEARCH',
+          portalId,
+          query: trimmed,
+          modeOverride
+        },
+        () => {
+          void chrome.runtime.lastError;
+          if (buttonEl) {
+            setTimeout(() => {
+              buttonEl.classList.remove('vinted-price-pill--loading');
+            }, 300);
+          }
+        }
+      );
+    } catch {
+      if (buttonEl) {
+        buttonEl.classList.remove('vinted-price-pill--loading');
+      }
+    }
+  }
+
+  function renderPriceBarPortals(pillsWrap, inputEl, portals) {
+    pillsWrap.innerHTML = '';
+    for (const portal of portals) {
+      const pill = document.createElement('button');
+      pill.type = 'button';
+      pill.className = `vinted-price-pill vinted-price-pill--${portal.accent}`;
+      pill.textContent = portal.label;
+      pill.title = `${portal.title} (Ctrl+klik: karta w tle, Shift+klik: nowa karta)`;
+      pill.dataset.portalId = portal.id;
+      pill.addEventListener('click', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        triggerPortalSearch(portal.id, inputEl.value, pill, e);
+      });
+      pillsWrap.appendChild(pill);
+    }
+  }
+
+  function syncPriceBar() {
+    if (!settings.enabled || !settings.showPriceBar || !isItemDetailPage()) {
+      removePriceBar();
+      return;
+    }
+
+    const activePortals = getActivePortals();
+    if (activePortals.length === 0) {
+      removePriceBar();
+      return;
+    }
+
+    const portalSignature = activePortals.map((p) => p.id).join(',');
+    const currentPath = location.pathname;
+    const detectedQuery = extractItemQuery();
+    const existing = document.querySelector(`[${PRICE_BAR_ATTR}="1"]`);
+
+    if (existing) {
+      const sameItem = existing.dataset.itemPath === currentPath;
+      if (sameItem) {
+        const inputEl = existing.querySelector('.vinted-price-bar__input');
+        const pillsWrap = existing.querySelector('.vinted-price-bar__pills');
+        if (inputEl && inputEl.dataset.userEdited !== '1' && detectedQuery && inputEl.value !== detectedQuery) {
+          inputEl.value = detectedQuery;
+          existing.dataset.detectedQuery = detectedQuery;
+        }
+        if (pillsWrap && existing.dataset.portalSig !== portalSignature) {
+          renderPriceBarPortals(pillsWrap, inputEl, activePortals);
+          existing.dataset.portalSig = portalSignature;
+        }
+        return;
+      }
+      existing.remove();
+    }
+
+    const anchor = findPriceBarAnchor();
+    if (!anchor) {
+      return;
+    }
+
+    const bar = document.createElement('section');
+    bar.className = 'vinted-price-bar';
+    bar.setAttribute(PRICE_BAR_ATTR, '1');
+    bar.dataset.itemPath = currentPath;
+    bar.dataset.portalSig = portalSignature;
+    bar.dataset.detectedQuery = detectedQuery;
+
+    bar.innerHTML = `
+      <div class="vinted-price-bar__header">
+        <span class="vinted-price-bar__title">
+          <svg class="vinted-price-bar__icon" viewBox="0 0 24 24" width="14" height="14" aria-hidden="true">
+            <path fill="currentColor" d="M21 20.25 16.65 15.9a7.5 7.5 0 1 0-1.06 1.06L19.94 21.3a.75.75 0 0 0 1.06-1.05ZM10.5 16.5a6 6 0 1 1 0-12 6 6 0 0 1 0 12Z"/>
+          </svg>
+          Sprawdź ceny na innych portalach
+        </span>
+        <button type="button" class="vinted-price-bar__reset" title="Przywróć nazwę z ogłoszenia">↺</button>
+      </div>
+      <div class="vinted-price-bar__input-wrap">
+        <input
+          type="text"
+          class="vinted-price-bar__input"
+          placeholder="Wpisz lub wklej nazwę z Google Lens..."
+          aria-label="Fraza do sprawdzenia cen"
+        />
+        <button type="button" class="vinted-price-bar__clear" title="Wyczyść pole" aria-label="Wyczyść pole">×</button>
+      </div>
+      <div class="vinted-price-bar__pills"></div>
+    `;
+
+    const inputEl = bar.querySelector('.vinted-price-bar__input');
+    const clearBtn = bar.querySelector('.vinted-price-bar__clear');
+    const resetBtn = bar.querySelector('.vinted-price-bar__reset');
+    const pillsWrap = bar.querySelector('.vinted-price-bar__pills');
+
+    inputEl.value = detectedQuery;
+    inputEl.dataset.userEdited = '0';
+
+    inputEl.addEventListener('input', () => {
+      inputEl.dataset.userEdited = '1';
+    });
+
+    inputEl.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        const firstPill = pillsWrap.querySelector('.vinted-price-pill');
+        if (firstPill) {
+          triggerPortalSearch(firstPill.dataset.portalId, inputEl.value, firstPill, e);
+        }
+      }
+    });
+
+    clearBtn.addEventListener('click', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      inputEl.value = '';
+      inputEl.dataset.userEdited = '1';
+      inputEl.focus();
+    });
+
+    resetBtn.addEventListener('click', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      const fresh = extractItemQuery() || bar.dataset.detectedQuery || '';
+      inputEl.value = fresh;
+      inputEl.dataset.userEdited = '0';
+      inputEl.focus();
+    });
+
+    renderPriceBarPortals(pillsWrap, inputEl, activePortals);
+    anchor.node.insertAdjacentElement(anchor.position, bar);
   }
 
   function cleanupButtonsBySettings() {
@@ -414,6 +726,7 @@
     }
 
     cleanupButtonsBySettings();
+    syncPriceBar();
 
     const images = document.querySelectorAll('img');
     for (const img of images) {
@@ -468,7 +781,11 @@
       for (const mutation of mutations) {
         if (mutation.type === 'childList' && mutation.addedNodes.length > 0) {
           for (const node of mutation.addedNodes) {
-            if (node.nodeType === Node.ELEMENT_NODE && !node.hasAttribute(BTN_ATTR)) {
+            if (
+              node.nodeType === Node.ELEMENT_NODE &&
+              !node.hasAttribute(BTN_ATTR) &&
+              !node.hasAttribute(PRICE_BAR_ATTR)
+            ) {
               scheduleScan();
               return;
             }
@@ -509,7 +826,10 @@
     document.addEventListener(
       'pointerdown',
       (e) => {
-        if (e.target instanceof Element && e.target.closest(`[${BTN_ATTR}="1"]`)) {
+        if (
+          e.target instanceof Element &&
+          (e.target.closest(`[${BTN_ATTR}="1"]`) || e.target.closest(`[${PRICE_BAR_ATTR}="1"]`))
+        ) {
           return;
         }
         notifyReturnedToVinted();

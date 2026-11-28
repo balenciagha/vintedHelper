@@ -1,5 +1,5 @@
 (function initPopup() {
-  const { DEFAULT_SETTINGS, normalizeSettings } = window.VintedLensShared;
+  const { PRICE_PORTALS, DEFAULT_SETTINGS, normalizeSettings } = window.VintedLensShared;
 
   const els = {
     enabled: document.getElementById('enabled'),
@@ -12,10 +12,35 @@
     showOnFeed: document.getElementById('showOnFeed'),
     showOnGallery: document.getElementById('showOnGallery'),
     buttonVisibility: document.getElementById('buttonVisibility'),
+    showPriceBar: document.getElementById('showPriceBar'),
+    portalChips: document.getElementById('portal-chips'),
     status: document.getElementById('status')
   };
 
   let statusTimer = null;
+  const portalCheckboxes = new Map();
+
+  function buildPortalChips() {
+    els.portalChips.innerHTML = '';
+    for (const portal of PRICE_PORTALS) {
+      const label = document.createElement('label');
+      label.className = 'portal-chip';
+      label.title = portal.title;
+
+      const input = document.createElement('input');
+      input.type = 'checkbox';
+      input.dataset.portalId = portal.id;
+      input.addEventListener('change', save);
+
+      const text = document.createElement('span');
+      text.textContent = portal.label;
+
+      label.appendChild(input);
+      label.appendChild(text);
+      els.portalChips.appendChild(label);
+      portalCheckboxes.set(portal.id, input);
+    }
+  }
 
   function showSavedStatus() {
     els.status.textContent = 'Zapisano ustawienia';
@@ -28,6 +53,7 @@
   function updateVisibilityStates(settings) {
     els.settingsBody.classList.toggle('is-disabled', !settings.enabled);
     els.popupOptions.classList.toggle('is-hidden', settings.openMode !== 'popup');
+    els.portalChips.classList.toggle('is-hidden', !settings.showPriceBar);
   }
 
   function render(settings) {
@@ -41,11 +67,22 @@
     els.showOnFeed.checked = settings.showOnFeed;
     els.showOnGallery.checked = settings.showOnGallery;
     els.buttonVisibility.value = settings.buttonVisibility;
+    els.showPriceBar.checked = settings.showPriceBar;
+
+    for (const [portalId, checkbox] of portalCheckboxes.entries()) {
+      checkbox.checked = settings.enabledPortals[portalId] !== false;
+    }
+
     updateVisibilityStates(settings);
   }
 
   function readFormState() {
     const selectedMode = els.openModes.find((r) => r.checked);
+    const enabledPortals = {};
+    for (const [portalId, checkbox] of portalCheckboxes.entries()) {
+      enabledPortals[portalId] = checkbox.checked;
+    }
+
     return normalizeSettings({
       enabled: els.enabled.checked,
       openMode: selectedMode ? selectedMode.value : DEFAULT_SETTINGS.openMode,
@@ -54,7 +91,9 @@
       autoCloseOnReturn: els.autoCloseOnReturn.checked,
       showOnFeed: els.showOnFeed.checked,
       showOnGallery: els.showOnGallery.checked,
-      buttonVisibility: els.buttonVisibility.value
+      buttonVisibility: els.buttonVisibility.value,
+      showPriceBar: els.showPriceBar.checked,
+      enabledPortals
     });
   }
 
@@ -65,6 +104,8 @@
       showSavedStatus();
     });
   }
+
+  buildPortalChips();
 
   chrome.storage.sync.get(DEFAULT_SETTINGS, (stored) => {
     render(normalizeSettings(stored));
@@ -78,4 +119,5 @@
   els.showOnFeed.addEventListener('change', save);
   els.showOnGallery.addEventListener('change', save);
   els.buttonVisibility.addEventListener('change', save);
+  els.showPriceBar.addEventListener('change', save);
 })();

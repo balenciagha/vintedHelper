@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "Vinted Google Lens Helper",
-  "version": "1.0.0",
-  "description": "Wyszukuj rzeczy z Vinted w Google Lens jednym kliknięciem — w oknie obok Vinted lub nowej karcie, na liście ogłoszeń i w galerii zdjęć.",
+  "version": "1.1.0",
+  "description": "Wyszukuj rzeczy z Vinted w Google Lens oraz sprawdzaj ceny na eBay (aktywne i sprzedane), Grailed, Depop i Vestiaire Collective.",
   "permissions": [
     "storage",
     "contextMenus"
