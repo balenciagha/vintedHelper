@@ -520,6 +520,7 @@
     }
     const inputEl = bar.querySelector('.vinted-price-bar__input');
     const sourceBadge = bar.querySelector('.vinted-price-bar__source');
+    const toggleBtn = bar.querySelector('.vinted-price-bar__sugg-toggle');
     const suggestionsWrap = bar.querySelector('.vinted-price-bar__suggestions');
 
     bar.dataset.autoIdentifyStarted = '1';
@@ -532,23 +533,27 @@
     }
 
     if (sourceBadge) {
-      sourceBadge.textContent = '✓ Z Google Lens (EN)';
+      sourceBadge.textContent = '✓ Rozpoznano';
       sourceBadge.classList.remove('is-hidden', 'is-loading');
     }
 
-    if (suggestionsWrap) {
+    if (suggestionsWrap && toggleBtn) {
       const alts = (payload.suggestions || [])
         .filter((s) => s && s.toLowerCase() !== payload.bestName.toLowerCase())
         .slice(0, 3);
       suggestionsWrap.innerHTML = '';
+      suggestionsWrap.classList.add('is-hidden');
+      toggleBtn.dataset.expanded = '0';
+
       if (alts.length > 0) {
-        suggestionsWrap.classList.remove('is-hidden');
+        toggleBtn.textContent = `Inne nazwy (${alts.length}) ▾`;
+        toggleBtn.classList.remove('is-hidden');
         for (const alt of alts) {
           const chip = document.createElement('button');
           chip.type = 'button';
           chip.className = 'vinted-lens-suggestion';
           chip.textContent = alt;
-          chip.title = 'Użyj tej nazwy z Google Lens';
+          chip.title = 'Użyj tej nazwy';
           chip.addEventListener('click', (e) => {
             e.preventDefault();
             e.stopPropagation();
@@ -556,13 +561,16 @@
               inputEl.value = alt;
               inputEl.dataset.userEdited = '1';
               inputEl.dataset.fromLens = '1';
+              suggestionsWrap.classList.add('is-hidden');
+              toggleBtn.dataset.expanded = '0';
+              toggleBtn.textContent = `Inne nazwy (${alts.length}) ▾`;
               requestPriceEstimates(bar, alt, false);
             }
           });
           suggestionsWrap.appendChild(chip);
         }
       } else {
-        suggestionsWrap.classList.add('is-hidden');
+        toggleBtn.classList.add('is-hidden');
       }
     }
 
@@ -591,10 +599,10 @@
 
     bar.dataset.autoIdentifyStarted = '1';
     if (inputEl) {
-      inputEl.placeholder = 'Rozpoznaję zdjęcie w Google Lens…';
+      inputEl.placeholder = 'Czytam nazwę…';
     }
     if (sourceBadge) {
-      sourceBadge.textContent = 'Rozpoznawanie zdjęcia w Google Lens…';
+      sourceBadge.textContent = 'Czytam nazwę…';
       sourceBadge.classList.remove('is-hidden');
       sourceBadge.classList.add('is-loading');
     }
@@ -857,6 +865,10 @@
       pill.title = `${portal.title} (Ctrl+klik: karta w tle, Shift+klik: nowa karta)`;
       pill.dataset.portalId = portal.id;
 
+      const iconSpan = document.createElement('span');
+      iconSpan.className = 'vinted-price-pill__icon';
+      iconSpan.innerHTML = portal.iconSvg || '';
+
       const nameSpan = document.createElement('span');
       nameSpan.className = 'vinted-price-pill__name';
       nameSpan.textContent = portal.label;
@@ -864,6 +876,7 @@
       const priceSpan = document.createElement('span');
       priceSpan.className = 'vinted-price-pill__price';
 
+      pill.appendChild(iconSpan);
       pill.appendChild(nameSpan);
       pill.appendChild(priceSpan);
 
@@ -945,13 +958,16 @@
         <input
           type="text"
           class="vinted-price-bar__input"
-          placeholder="Rozpoznaję zdjęcie w Google Lens…"
+          placeholder="Czytam nazwę…"
           aria-label="Angielska nazwa przedmiotu do sprawdzenia cen"
         />
         <button type="button" class="vinted-price-bar__clear" title="Wyczyść pole" aria-label="Wyczyść pole">×</button>
       </div>
       <div class="vinted-price-bar__meta-row">
-        <span class="vinted-price-bar__source is-hidden"></span>
+        <div class="vinted-price-bar__status-line">
+          <span class="vinted-price-bar__source is-hidden"></span>
+          <button type="button" class="vinted-price-bar__sugg-toggle is-hidden" data-expanded="0"></button>
+        </div>
         <div class="vinted-price-bar__suggestions is-hidden"></div>
       </div>
       <div class="vinted-price-bar__pills"></div>
@@ -963,8 +979,19 @@
     const resetBtn = bar.querySelector('.vinted-price-bar__reset');
     const calcBtn = bar.querySelector('.vinted-price-bar__calc');
     const sourceBadge = bar.querySelector('.vinted-price-bar__source');
+    const toggleBtn = bar.querySelector('.vinted-price-bar__sugg-toggle');
     const suggestionsWrap = bar.querySelector('.vinted-price-bar__suggestions');
     const pillsWrap = bar.querySelector('.vinted-price-bar__pills');
+
+    toggleBtn.addEventListener('click', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      const count = suggestionsWrap.children.length;
+      const isExpanded = toggleBtn.dataset.expanded === '1';
+      toggleBtn.dataset.expanded = isExpanded ? '0' : '1';
+      suggestionsWrap.classList.toggle('is-hidden', isExpanded);
+      toggleBtn.textContent = isExpanded ? `Inne nazwy (${count}) ▾` : `Ukryj inne ▴`;
+    });
 
     inputEl.value = '';
     inputEl.dataset.userEdited = '0';
@@ -996,6 +1023,10 @@
       inputEl.value = '';
       inputEl.dataset.userEdited = '1';
       if (sourceBadge) sourceBadge.classList.add('is-hidden');
+      if (toggleBtn) {
+        toggleBtn.classList.add('is-hidden');
+        toggleBtn.dataset.expanded = '0';
+      }
       if (suggestionsWrap) {
         suggestionsWrap.innerHTML = '';
         suggestionsWrap.classList.add('is-hidden');

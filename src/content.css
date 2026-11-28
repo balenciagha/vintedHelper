@@ -237,19 +237,26 @@ html.vinted-lens--disabled .vinted-price-bar {
 .vinted-price-bar__meta-row {
   display: flex;
   flex-direction: column;
-  gap: 5px;
+  gap: 6px;
   margin-bottom: 8px;
 }
 
-.vinted-price-bar__meta-row:not(:has(:not(.is-hidden))) {
+.vinted-price-bar__meta-row:not(:has(.vinted-price-bar__source:not(.is-hidden), .vinted-price-bar__sugg-toggle:not(.is-hidden))) {
   display: none;
+}
+
+.vinted-price-bar__status-line {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
 }
 
 .vinted-price-bar__source {
   display: inline-flex;
   align-items: center;
-  align-self: flex-start;
-  padding: 2px 7px;
+  padding: 2px 8px;
   border-radius: 999px;
   background: #e6f6ee;
   color: #136f3a;
@@ -262,15 +269,34 @@ html.vinted-lens--disabled .vinted-price-bar {
   color: #006670;
 }
 
+.vinted-price-bar__sugg-toggle {
+  padding: 2px 8px;
+  border: 1px solid #d2dde3;
+  border-radius: 999px;
+  background: #ffffff;
+  color: #46545e;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: border-color 0.14s ease, color 0.14s ease, background-color 0.14s ease;
+}
+
+.vinted-price-bar__sugg-toggle:hover {
+  border-color: #007782;
+  background: #e6f4f5;
+  color: #005f68;
+}
+
 .vinted-price-bar__source.is-hidden,
+.vinted-price-bar__sugg-toggle.is-hidden,
 .vinted-price-bar__suggestions.is-hidden {
   display: none;
 }
 
 .vinted-price-bar__suggestions {
   display: flex;
-  flex-wrap: wrap;
-  gap: 5px;
+  flex-direction: column;
+  gap: 4px;
 }
 
 .vinted-lens-suggestion {
@@ -306,9 +332,9 @@ html.vinted-lens--disabled .vinted-price-bar {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 5px;
-  height: 29px;
-  padding: 0 10px;
+  gap: 6px;
+  height: 30px;
+  padding: 0 10px 0 7px;
   border: 1px solid transparent;
   border-radius: 999px;
   font-size: 12px;
@@ -316,6 +342,19 @@ html.vinted-lens--disabled .vinted-price-bar {
   line-height: 1;
   cursor: pointer;
   transition: transform 0.12s ease, filter 0.12s ease, box-shadow 0.12s ease;
+}
+
+.vinted-price-pill__icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 15px;
+  height: 15px;
+  flex-shrink: 0;
+}
+
+.vinted-price-pill__icon svg {
+  display: block;
 }
 
 .vinted-price-pill__price {

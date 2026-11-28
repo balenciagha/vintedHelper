@@ -37,10 +37,15 @@
       input.dataset.portalId = portal.id;
       input.addEventListener('change', save);
 
+      const icon = document.createElement('span');
+      icon.className = 'portal-chip__icon';
+      icon.innerHTML = portal.iconSvg || '';
+
       const text = document.createElement('span');
       text.textContent = portal.label;
 
       label.appendChild(input);
+      label.appendChild(icon);
       label.appendChild(text);
       els.portalChips.appendChild(label);
       portalCheckboxes.set(portal.id, input);

@@ -341,6 +341,21 @@ body {
   cursor: pointer;
 }
 
+.portal-chip__icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 14px;
+  height: 14px;
+  flex-shrink: 0;
+}
+
+.portal-chip__icon svg {
+  display: block;
+  width: 14px;
+  height: 14px;
+}
+
 .portal-chip:has(input:checked) {
   border-color: var(--teal);
   background: var(--teal-soft);

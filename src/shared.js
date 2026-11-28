@@ -6,6 +6,8 @@
       title: 'Sprawdź sprzedane oferty na eBay (realne ceny)',
       accent: 'ebay-sold',
       supportsBackgroundFetch: true,
+      iconSvg:
+        '<svg viewBox="0 0 20 20" width="15" height="15" aria-hidden="true"><rect width="20" height="20" rx="5" fill="#15803d"/><path d="M5.5 10.4 8.4 13.3 14.7 7" fill="none" stroke="#fff" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"/></svg>',
       buildUrl: (q) =>
         `https://www.ebay.com/sch/i.html?_nkw=${encodeURIComponent(q)}&LH_Sold=1&LH_Complete=1`
     }),
@@ -15,6 +17,8 @@
       title: 'Sprawdź aktywne oferty na eBay',
       accent: 'ebay',
       supportsBackgroundFetch: true,
+      iconSvg:
+        '<svg viewBox="0 0 20 20" width="15" height="15" aria-hidden="true"><rect width="20" height="20" rx="5" fill="#ffffff" stroke="#d5e2f7"/><circle cx="6.2" cy="7.2" r="2.3" fill="#e53238"/><circle cx="13.8" cy="7.2" r="2.3" fill="#0064d2"/><circle cx="6.2" cy="13.2" r="2.3" fill="#f5af02"/><circle cx="13.8" cy="13.2" r="2.3" fill="#86b817"/></svg>',
       buildUrl: (q) => `https://www.ebay.com/sch/i.html?_nkw=${encodeURIComponent(q)}`
     }),
     Object.freeze({
@@ -23,6 +27,8 @@
       title: 'Sprawdź oferty na Grailed',
       accent: 'grailed',
       supportsBackgroundFetch: false,
+      iconSvg:
+        '<svg viewBox="0 0 20 20" width="15" height="15" aria-hidden="true"><rect width="20" height="20" rx="5" fill="#111111"/><text x="10" y="14.2" text-anchor="middle" fill="#ffffff" font-family="Arial,sans-serif" font-size="12.5" font-weight="800">G</text></svg>',
       buildUrl: (q) => `https://www.grailed.com/shop?query=${encodeURIComponent(q)}`
     }),
     Object.freeze({
@@ -31,6 +37,8 @@
       title: 'Sprawdź oferty na Depop',
       accent: 'depop',
       supportsBackgroundFetch: false,
+      iconSvg:
+        '<svg viewBox="0 0 20 20" width="15" height="15" aria-hidden="true"><rect width="20" height="20" rx="5" fill="#ff2300"/><text x="10" y="14.4" text-anchor="middle" fill="#ffffff" font-family="Arial,sans-serif" font-size="13" font-weight="800">d</text></svg>',
       buildUrl: (q) => `https://www.depop.com/search/?q=${encodeURIComponent(q)}`
     }),
     Object.freeze({
@@ -39,6 +47,8 @@
       title: 'Sprawdź oferty na Vestiaire Collective',
       accent: 'vestiaire',
       supportsBackgroundFetch: false,
+      iconSvg:
+        '<svg viewBox="0 0 20 20" width="15" height="15" aria-hidden="true"><rect width="20" height="20" rx="5" fill="#d97706"/><text x="10" y="14.2" text-anchor="middle" fill="#ffffff" font-family="Georgia,serif" font-size="12.5" font-weight="700">V</text></svg>',
       buildUrl: (q) => `https://www.vestiairecollective.com/search/?q=${encodeURIComponent(q)}`
     })
   ]);
