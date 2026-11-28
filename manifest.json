@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
-  "name": "Vinted Google Lens Helper",
-  "version": "1.7.0",
-  "description": "Rozpoznawaj rzeczy z Vinted po zdjęciu w Google Lens (EN), automatycznie wpisuj angielską nazwę i sprawdzaj średnie ceny na eBay, Grailed, Depop i Vestiaire.",
+  "name": "Vinted Helper",
+  "version": "1.7.1",
+  "description": "Rozpoznawaj rzeczy z Vinted po zdjęciu w Google Lens (EN), sprawdzaj średnie ceny na eBay, Grailed, Depop i Vestiaire oraz włączaj Dark Mode.",
   "permissions": [
     "storage",
     "contextMenus"
@@ -15,14 +15,16 @@
   ],
   "icons": {
     "16": "icons/icon16.png",
+    "32": "icons/icon32.png",
     "48": "icons/icon48.png",
     "128": "icons/icon128.png"
   },
   "action": {
-    "default_title": "Vinted Google Lens Helper",
+    "default_title": "Vinted Helper",
     "default_popup": "popup/popup.html",
     "default_icon": {
       "16": "icons/icon16.png",
+      "32": "icons/icon32.png",
       "48": "icons/icon48.png",
       "128": "icons/icon128.png"
     }

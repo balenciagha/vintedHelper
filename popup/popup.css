@@ -69,10 +69,16 @@ select {
   justify-content: center;
   width: 34px;
   height: 34px;
-  border-radius: 10px;
-  background: linear-gradient(135deg, var(--teal), #00a3b0);
-  color: #ffffff;
+  border-radius: 9px;
+  overflow: hidden;
   flex-shrink: 0;
+}
+
+.brand__logo {
+  display: block;
+  width: 34px;
+  height: 34px;
+  object-fit: cover;
 }
 
 .brand__title {
