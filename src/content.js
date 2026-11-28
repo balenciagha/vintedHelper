@@ -317,7 +317,8 @@
         {
           type: 'OPEN_GOOGLE_LENS',
           imageUrl,
-          modeOverride
+          modeOverride,
+          itemPath: isItemDetailPage() ? location.pathname : ''
         },
         () => {
           void chrome.runtime.lastError;
@@ -453,20 +454,18 @@
       title = rawOg.replace(/\s*[\|\-–]\s*Vinted.*$/i, '').trim();
     }
 
-    // 2. Brand from DOM or JSON-LD
+    // 2. Brand from structured DOM or JSON-LD (never from broad category breadcrumbs)
     let brand = '';
     const brandSelectors = [
       '[data-testid="item-attributes-brand"] [itemprop="name"]',
       '[data-testid="item-attributes-brand"] a',
       '[itemprop="brand"] [itemprop="name"]',
-      '[itemprop="brand"]',
-      '[data-testid="item-page-summary-plugin"] a[href*="/brand/"]',
-      'main a[href*="/brand/"]'
+      '[itemprop="brand"]'
     ];
     for (const sel of brandSelectors) {
       const el = document.querySelector(sel);
       const text = cleanText(el ? el.textContent : '');
-      if (text && text.length >= 2 && text.length <= 50) {
+      if (text && text.length >= 2 && text.length <= 40) {
         brand = text;
         break;
       }
@@ -474,6 +473,9 @@
     if (!brand && jsonLd.brand) {
       brand = cleanText(jsonLd.brand);
     }
+
+    // Strip noisy trailing size/condition fragments like "| Rozmiar L"
+    title = title.replace(/\s*\|\s*(?:rozmiar|size|stan|nowa|używana).*$/i, '').trim();
 
     if (brand && GENERIC_BRANDS.has(brand.toLowerCase())) {
       brand = '';
@@ -487,6 +489,87 @@
     }
 
     return title || brand || '';
+  }
+
+  function findPrimaryItemPhotoUrl() {
+    const images = Array.from(document.querySelectorAll('img'));
+    let bestUrl = null;
+    let bestArea = 0;
+
+    for (const img of images) {
+      if (!img.isConnected) continue;
+      const url = extractBestImageUrl(img);
+      if (!url || !isVintedCdnUrl(url) || isAvatarOrUiImage(img, url)) continue;
+      if (classifyPhotoContext(img) !== 'gallery') continue;
+
+      const rect = img.getBoundingClientRect();
+      if (rect.width < MIN_PHOTO_EDGE || rect.height < MIN_PHOTO_EDGE) continue;
+      const area = rect.width * rect.height;
+      if (area > bestArea) {
+        bestArea = area;
+        bestUrl = url;
+      }
+    }
+
+    return bestUrl;
+  }
+
+  function applyLensIdentificationToBar(bar, payload) {
+    if (!bar || !payload || !payload.bestName) {
+      return;
+    }
+    const inputEl = bar.querySelector('.vinted-price-bar__input');
+    const sourceBadge = bar.querySelector('.vinted-price-bar__source');
+    const suggestionsWrap = bar.querySelector('.vinted-price-bar__suggestions');
+    const identifyBtn = bar.querySelector('.vinted-price-bar__identify');
+
+    if (identifyBtn) {
+      identifyBtn.classList.remove('is-loading');
+      identifyBtn.textContent = 'Rozpoznaj z Lens';
+    }
+
+    if (inputEl) {
+      inputEl.value = payload.bestName;
+      inputEl.dataset.userEdited = '1';
+      inputEl.dataset.fromLens = '1';
+    }
+
+    if (sourceBadge) {
+      sourceBadge.textContent = '✓ Z Google Lens (EN)';
+      sourceBadge.classList.remove('is-hidden');
+    }
+
+    if (suggestionsWrap) {
+      const alts = (payload.suggestions || [])
+        .filter((s) => s && s.toLowerCase() !== payload.bestName.toLowerCase())
+        .slice(0, 3);
+      suggestionsWrap.innerHTML = '';
+      if (alts.length > 0) {
+        suggestionsWrap.classList.remove('is-hidden');
+        for (const alt of alts) {
+          const chip = document.createElement('button');
+          chip.type = 'button';
+          chip.className = 'vinted-lens-suggestion';
+          chip.textContent = alt;
+          chip.title = 'Użyj tej nazwy z Google Lens';
+          chip.addEventListener('click', (e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            if (inputEl) {
+              inputEl.value = alt;
+              inputEl.dataset.userEdited = '1';
+              inputEl.dataset.fromLens = '1';
+              requestPriceEstimates(bar, alt, false);
+            }
+          });
+          suggestionsWrap.appendChild(chip);
+        }
+      } else {
+        suggestionsWrap.classList.add('is-hidden');
+      }
+    }
+
+    requestPriceEstimates(bar, payload.bestName, false);
   }
 
   function getActivePortals() {
@@ -727,7 +810,8 @@
       pill.addEventListener('click', (e) => {
         e.preventDefault();
         e.stopPropagation();
-        triggerPortalSearch(portal.id, inputEl.value, pill, e);
+        const query = cleanText(inputEl.value) || extractItemQuery();
+        triggerPortalSearch(portal.id, query, pill, e);
       });
       pillsWrap.appendChild(pill);
     }
@@ -755,19 +839,13 @@
       if (sameItem) {
         const inputEl = existing.querySelector('.vinted-price-bar__input');
         const pillsWrap = existing.querySelector('.vinted-price-bar__pills');
-        let queryChanged = false;
-        if (inputEl && inputEl.dataset.userEdited !== '1' && detectedQuery && inputEl.value !== detectedQuery) {
-          inputEl.value = detectedQuery;
-          existing.dataset.detectedQuery = detectedQuery;
-          queryChanged = true;
-        }
+        existing.dataset.detectedQuery = detectedQuery;
         if (pillsWrap && existing.dataset.portalSig !== portalSignature) {
           renderPriceBarPortals(pillsWrap, inputEl, activePortals);
           existing.dataset.portalSig = portalSignature;
-          queryChanged = true;
-        }
-        if (queryChanged && inputEl && inputEl.value) {
-          requestPriceEstimates(existing, inputEl.value, false);
+          if (inputEl && inputEl.value) {
+            requestPriceEstimates(existing, inputEl.value, false);
+          }
         }
         return;
       }
@@ -792,21 +870,26 @@
           <svg class="vinted-price-bar__icon" viewBox="0 0 24 24" width="14" height="14" aria-hidden="true">
             <path fill="currentColor" d="M21 20.25 16.65 15.9a7.5 7.5 0 1 0-1.06 1.06L19.94 21.3a.75.75 0 0 0 1.06-1.05ZM10.5 16.5a6 6 0 1 1 0-12 6 6 0 0 1 0 12Z"/>
           </svg>
-          Sprawdź ceny na innych portalach
+          Sprawdź nazwę i ceny
         </span>
         <div class="vinted-price-bar__actions">
+          <button type="button" class="vinted-price-bar__identify" title="Zczytaj główne zdjęcie w Google Lens (EN) i automatycznie wpisz angielską nazwę">Rozpoznaj z Lens</button>
           <button type="button" class="vinted-price-bar__calc" title="Przelicz średnie ceny w PLN dla wpisanej nazwy">Policz</button>
-          <button type="button" class="vinted-price-bar__reset" title="Przywróć nazwę z ogłoszenia">↺</button>
+          <button type="button" class="vinted-price-bar__reset" title="Wpisz tytuł z ogłoszenia Vinted">↺</button>
         </div>
       </div>
       <div class="vinted-price-bar__input-wrap">
         <input
           type="text"
           class="vinted-price-bar__input"
-          placeholder="Wpisz lub wklej nazwę z Google Lens..."
-          aria-label="Fraza do sprawdzenia cen"
+          placeholder="Kliknij „Rozpoznaj z Lens”, aby pobrać angielską nazwę ze zdjęcia..."
+          aria-label="Angielska nazwa przedmiotu do sprawdzenia cen"
         />
         <button type="button" class="vinted-price-bar__clear" title="Wyczyść pole" aria-label="Wyczyść pole">×</button>
+      </div>
+      <div class="vinted-price-bar__meta-row">
+        <span class="vinted-price-bar__source is-hidden"></span>
+        <div class="vinted-price-bar__suggestions is-hidden"></div>
       </div>
       <div class="vinted-price-bar__pills"></div>
       <div class="vinted-price-bar__summary is-empty"></div>
@@ -816,9 +899,12 @@
     const clearBtn = bar.querySelector('.vinted-price-bar__clear');
     const resetBtn = bar.querySelector('.vinted-price-bar__reset');
     const calcBtn = bar.querySelector('.vinted-price-bar__calc');
+    const identifyBtn = bar.querySelector('.vinted-price-bar__identify');
+    const sourceBadge = bar.querySelector('.vinted-price-bar__source');
+    const suggestionsWrap = bar.querySelector('.vinted-price-bar__suggestions');
     const pillsWrap = bar.querySelector('.vinted-price-bar__pills');
 
-    inputEl.value = detectedQuery;
+    inputEl.value = '';
     inputEl.dataset.userEdited = '0';
 
     inputEl.addEventListener('input', () => {
@@ -835,8 +921,9 @@
       if (e.key === 'Enter') {
         e.preventDefault();
         const firstPill = pillsWrap.querySelector('.vinted-price-pill');
-        if (firstPill) {
-          triggerPortalSearch(firstPill.dataset.portalId, inputEl.value, firstPill, e);
+        const q = cleanText(inputEl.value) || extractItemQuery();
+        if (firstPill && q) {
+          triggerPortalSearch(firstPill.dataset.portalId, q, firstPill, e);
         }
       }
     });
@@ -846,6 +933,11 @@
       e.stopPropagation();
       inputEl.value = '';
       inputEl.dataset.userEdited = '1';
+      if (sourceBadge) sourceBadge.classList.add('is-hidden');
+      if (suggestionsWrap) {
+        suggestionsWrap.innerHTML = '';
+        suggestionsWrap.classList.add('is-hidden');
+      }
       applyPriceBadgesToBar(bar, '');
       inputEl.focus();
     });
@@ -855,7 +947,8 @@
       e.stopPropagation();
       const fresh = extractItemQuery() || bar.dataset.detectedQuery || '';
       inputEl.value = fresh;
-      inputEl.dataset.userEdited = '0';
+      inputEl.dataset.userEdited = '1';
+      if (sourceBadge) sourceBadge.classList.add('is-hidden');
       requestPriceEstimates(bar, fresh, false);
       inputEl.focus();
     });
@@ -863,14 +956,69 @@
     calcBtn.addEventListener('click', (e) => {
       e.preventDefault();
       e.stopPropagation();
-      requestPriceEstimates(bar, inputEl.value, true);
+      const q = cleanText(inputEl.value) || extractItemQuery();
+      if (!inputEl.value && q) {
+        inputEl.value = q;
+      }
+      requestPriceEstimates(bar, q, true);
+    });
+
+    identifyBtn.addEventListener('click', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      const photoUrl = findPrimaryItemPhotoUrl();
+      if (!photoUrl) {
+        return;
+      }
+      identifyBtn.classList.add('is-loading');
+      identifyBtn.textContent = 'Szukam w Lens…';
+
+      const modeOverride = e.ctrlKey || e.metaKey
+        ? 'tab-background'
+        : e.shiftKey
+          ? 'tab-active'
+          : undefined;
+
+      try {
+        chrome.runtime.sendMessage(
+          {
+            type: 'OPEN_GOOGLE_LENS',
+            imageUrl: photoUrl,
+            modeOverride,
+            itemPath: currentPath
+          },
+          () => {
+            void chrome.runtime.lastError;
+            setTimeout(() => {
+              if (identifyBtn.isConnected && identifyBtn.classList.contains('is-loading')) {
+                identifyBtn.classList.remove('is-loading');
+                identifyBtn.textContent = 'Rozpoznaj z Lens';
+              }
+            }, 6000);
+          }
+        );
+      } catch {
+        identifyBtn.classList.remove('is-loading');
+        identifyBtn.textContent = 'Rozpoznaj z Lens';
+      }
     });
 
     renderPriceBarPortals(pillsWrap, inputEl, activePortals);
     anchor.node.insertAdjacentElement(anchor.position, bar);
 
-    if (detectedQuery) {
-      requestPriceEstimates(bar, detectedQuery, false);
+    // Restore previously identified Google Lens English name for this listing if cached
+    try {
+      chrome.runtime.sendMessage(
+        { type: 'GET_CACHED_LENS_NAME', itemPath: currentPath },
+        (response) => {
+          void chrome.runtime.lastError;
+          if (bar.isConnected && response && response.ok && response.cached && response.cached.bestName) {
+            applyLensIdentificationToBar(bar, response.cached);
+          }
+        }
+      );
+    } catch {
+      // Ignore
     }
   }
 
@@ -1038,15 +1186,26 @@
   }
 
   chrome.runtime.onMessage.addListener((message) => {
-    if (!message || message.type !== 'PRICE_STATS_UPDATED') {
+    if (!message || typeof message.type !== 'string') {
       return;
     }
-    if (message.portalId && message.query && message.stats) {
-      localPriceStats.set(getStatsCacheKey(message.portalId, message.query), message.stats);
+
+    if (message.type === 'PRICE_STATS_UPDATED') {
+      if (message.portalId && message.query && message.stats) {
+        localPriceStats.set(getStatsCacheKey(message.portalId, message.query), message.stats);
+        const bar = document.querySelector(`[${PRICE_BAR_ATTR}="1"]`);
+        const inputEl = bar ? bar.querySelector('.vinted-price-bar__input') : null;
+        if (bar && inputEl && normalizeQueryKey(inputEl.value) === normalizeQueryKey(message.query)) {
+          applyPriceBadgesToBar(bar, inputEl.value);
+        }
+      }
+      return;
+    }
+
+    if (message.type === 'LENS_NAME_DETECTED' && message.bestName) {
       const bar = document.querySelector(`[${PRICE_BAR_ATTR}="1"]`);
-      const inputEl = bar ? bar.querySelector('.vinted-price-bar__input') : null;
-      if (bar && inputEl && normalizeQueryKey(inputEl.value) === normalizeQueryKey(message.query)) {
-        applyPriceBadgesToBar(bar, inputEl.value);
+      if (bar && (!message.itemPath || bar.dataset.itemPath === message.itemPath)) {
+        applyLensIdentificationToBar(bar, message);
       }
     }
   });
