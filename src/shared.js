@@ -60,6 +60,7 @@
     showOnFeed: true,
     showOnGallery: true,
     showPriceBar: true,
+    autoIdentifyWithLens: true,
     autoFetchPrices: true,
     enabledPortals: DEFAULT_ENABLED_PORTALS,
     buttonVisibility: 'subtle' // 'subtle' | 'hover'
@@ -120,6 +121,7 @@
     merged.showOnFeed = Boolean(merged.showOnFeed);
     merged.showOnGallery = Boolean(merged.showOnGallery);
     merged.showPriceBar = Boolean(merged.showPriceBar);
+    merged.autoIdentifyWithLens = Boolean(merged.autoIdentifyWithLens);
     merged.autoFetchPrices = Boolean(merged.autoFetchPrices);
 
     const rawPortals = raw && typeof raw.enabledPortals === 'object' && raw.enabledPortals

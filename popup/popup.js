@@ -14,6 +14,8 @@
     showOnGallery: document.getElementById('showOnGallery'),
     buttonVisibility: document.getElementById('buttonVisibility'),
     showPriceBar: document.getElementById('showPriceBar'),
+    autoIdentifyRow: document.getElementById('auto-identify-row'),
+    autoIdentifyWithLens: document.getElementById('autoIdentifyWithLens'),
     autoFetchRow: document.getElementById('auto-fetch-row'),
     autoFetchPrices: document.getElementById('autoFetchPrices'),
     portalChips: document.getElementById('portal-chips'),
@@ -57,6 +59,7 @@
     els.settingsBody.classList.toggle('is-disabled', !settings.enabled);
     els.popupOptions.classList.toggle('is-hidden', settings.openMode !== 'popup');
     els.portalChips.classList.toggle('is-hidden', !settings.showPriceBar);
+    els.autoIdentifyRow.style.display = settings.showPriceBar ? '' : 'none';
     els.autoFetchRow.style.display = settings.showPriceBar ? '' : 'none';
   }
 
@@ -73,6 +76,7 @@
     els.showOnGallery.checked = settings.showOnGallery;
     els.buttonVisibility.value = settings.buttonVisibility;
     els.showPriceBar.checked = settings.showPriceBar;
+    els.autoIdentifyWithLens.checked = settings.autoIdentifyWithLens;
     els.autoFetchPrices.checked = settings.autoFetchPrices;
 
     for (const [portalId, checkbox] of portalCheckboxes.entries()) {
@@ -100,6 +104,7 @@
       showOnGallery: els.showOnGallery.checked,
       buttonVisibility: els.buttonVisibility.value,
       showPriceBar: els.showPriceBar.checked,
+      autoIdentifyWithLens: els.autoIdentifyWithLens.checked,
       autoFetchPrices: els.autoFetchPrices.checked,
       enabledPortals
     });
@@ -129,5 +134,6 @@
   els.showOnGallery.addEventListener('change', save);
   els.buttonVisibility.addEventListener('change', save);
   els.showPriceBar.addEventListener('change', save);
+  els.autoIdentifyWithLens.addEventListener('change', save);
   els.autoFetchPrices.addEventListener('change', save);
 })();

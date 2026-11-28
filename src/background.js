@@ -26,9 +26,11 @@ const CREATION_GRACE_MS = 550;
 const RETURN_CLOSE_DELAY_MS = 220;
 const PRICE_CACHE_TTL_MS = 15 * 60 * 1000;
 const LENS_SESSION_TTL_MS = 5 * 60 * 1000;
+const AUTO_LENS_TIMEOUT_MS = 15 * 1000;
 const RATES_CACHE_TTL_MS = 12 * 60 * 60 * 1000;
 
 let pendingAutoCloseTimer = null;
+const autoIdentifyTimers = new Map();
 
 async function getSettings() {
   const stored = await chrome.storage.sync.get(DEFAULT_SETTINGS);
@@ -205,10 +207,104 @@ async function getCachedLensName(itemPath) {
   }
 }
 
+async function cancelPreviousAutoIdentifyForTab(sourceTabId) {
+  try {
+    const data = await chrome.storage.session.get(SESSION_LENS_SESSIONS_KEY);
+    const map = data[SESSION_LENS_SESSIONS_KEY] || {};
+    let changed = false;
+    for (const [tabIdStr, session] of Object.entries(map)) {
+      if (session && session.autoCloseOnDetect && session.sourceTabId === sourceTabId) {
+        const oldTabId = Number(tabIdStr);
+        delete map[tabIdStr];
+        changed = true;
+        const timer = autoIdentifyTimers.get(oldTabId);
+        if (timer) {
+          clearTimeout(timer);
+          autoIdentifyTimers.delete(oldTabId);
+        }
+        try {
+          await chrome.tabs.remove(oldTabId);
+        } catch {
+          // Tab may already be closed
+        }
+      }
+    }
+    if (changed) {
+      await chrome.storage.session.set({ [SESSION_LENS_SESSIONS_KEY]: map });
+    }
+  } catch {
+    // Ignore
+  }
+}
+
+async function handleAutoIdentifyWithLens(imageUrl, itemPath, sourceTabId, sourceWindowId) {
+  if (!isValidHttpUrl(imageUrl) || !itemPath || typeof sourceTabId !== 'number') {
+    return { ok: false };
+  }
+
+  const cached = await getCachedLensName(itemPath);
+  if (cached && cached.bestName) {
+    return { ok: true, cached };
+  }
+
+  const settings = await getSettings();
+  if (!settings.enabled || !settings.autoIdentifyWithLens) {
+    return { ok: false, disabled: true };
+  }
+
+  await registerVintedTab(sourceTabId);
+  await cancelPreviousAutoIdentifyForTab(sourceTabId);
+
+  const lensUrl = buildLensUrl(imageUrl, settings.lensLanguage);
+  try {
+    const bgTab = await chrome.tabs.create({
+      url: lensUrl,
+      active: false,
+      windowId: sourceWindowId
+    });
+    if (!bgTab || typeof bgTab.id !== 'number') {
+      return { ok: false };
+    }
+
+    const bgTabId = bgTab.id;
+    await registerLensIdentifySession(bgTabId, {
+      sourceTabId,
+      itemPath,
+      autoCloseOnDetect: true
+    });
+
+    const timeoutId = setTimeout(async () => {
+      autoIdentifyTimers.delete(bgTabId);
+      const stillOpen = await getLensIdentifySession(bgTabId);
+      if (!stillOpen || !stillOpen.autoCloseOnDetect) {
+        return;
+      }
+      await removeLensIdentifySession(bgTabId);
+      try {
+        await chrome.tabs.remove(bgTabId);
+      } catch {
+        // Ignore
+      }
+      chrome.tabs.sendMessage(
+        sourceTabId,
+        { type: 'LENS_IDENTIFY_FAILED', itemPath },
+        () => {
+          void chrome.runtime.lastError;
+        }
+      );
+    }, AUTO_LENS_TIMEOUT_MS);
+
+    autoIdentifyTimers.set(bgTabId, timeoutId);
+    return { ok: true, started: true };
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : String(err) };
+  }
+}
+
 async function handleReportLensIdentification(lensTabId, bestName, suggestions) {
   const session = await getLensIdentifySession(lensTabId);
   if (!session || typeof session.sourceTabId !== 'number') {
-    return { ok: true, linkedToVinted: false };
+    return { ok: true, linkedToVinted: false, autoClosed: false };
   }
 
   const payload = {
@@ -229,7 +325,23 @@ async function handleReportLensIdentification(lensTabId, bestName, suggestions) 
     }
   );
 
-  return { ok: true, linkedToVinted: true };
+  let autoClosed = false;
+  if (session.autoCloseOnDetect && typeof lensTabId === 'number') {
+    const timer = autoIdentifyTimers.get(lensTabId);
+    if (timer) {
+      clearTimeout(timer);
+      autoIdentifyTimers.delete(lensTabId);
+    }
+    await removeLensIdentifySession(lensTabId);
+    try {
+      await chrome.tabs.remove(lensTabId);
+      autoClosed = true;
+    } catch {
+      // Ignore
+    }
+  }
+
+  return { ok: true, linkedToVinted: true, autoClosed };
 }
 
 async function broadcastPriceUpdate(portalId, query, stats) {
@@ -674,6 +786,11 @@ chrome.tabs.onActivated.addListener(async (activeInfo) => {
 });
 
 chrome.tabs.onRemoved.addListener(async (removedTabId) => {
+  const timer = autoIdentifyTimers.get(removedTabId);
+  if (timer) {
+    clearTimeout(timer);
+    autoIdentifyTimers.delete(removedTabId);
+  }
   await untrackLensTab(removedTabId);
   await unregisterVintedTab(removedTabId);
   await removeLensIdentifySession(removedTabId);
@@ -880,6 +997,18 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (message.type === 'GET_CACHED_LENS_NAME') {
     getCachedLensName(message.itemPath)
       .then((cached) => sendResponse({ ok: true, cached }))
+      .catch((err) => sendResponse({ ok: false, error: String(err) }));
+    return true;
+  }
+
+  if (message.type === 'AUTO_IDENTIFY_WITH_LENS') {
+    handleAutoIdentifyWithLens(
+      message.imageUrl,
+      message.itemPath,
+      sender && sender.tab ? sender.tab.id : undefined,
+      sender && sender.tab ? sender.tab.windowId : undefined
+    )
+      .then((result) => sendResponse(result))
       .catch((err) => sendResponse({ ok: false, error: String(err) }));
     return true;
   }

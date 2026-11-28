@@ -18,6 +18,7 @@
   window.__vintedLensReaderInitialized = true;
 
   const BANNER_ID = 'vinted-lens-detect-banner';
+  const PAGE_START_TS = Date.now();
   let scanTimer = null;
   let lastReportedBest = '';
   let dismissed = false;
@@ -365,6 +366,12 @@
       return;
     }
 
+    // Wait briefly if fewer than 3 matches loaded yet so consensus ranking is accurate
+    if (candidates.length < 3 && Date.now() - PAGE_START_TS < 2000) {
+      scheduleScan(500);
+      return;
+    }
+
     const { bestName, suggestions } = rankLensCandidates(candidates);
     if (!bestName || bestName === lastReportedBest) {
       return;
@@ -381,7 +388,7 @@
         },
         (response) => {
           void chrome.runtime.lastError;
-          if (response && response.ok && response.linkedToVinted) {
+          if (response && response.ok && response.linkedToVinted && !response.autoClosed) {
             renderDetectedBanner(bestName);
           }
         }

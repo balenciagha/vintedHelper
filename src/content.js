@@ -347,7 +347,7 @@
     btn.setAttribute(BTN_ATTR, '1');
     btn.setAttribute('aria-label', 'Szukaj w Google Lens');
     btn.title = 'Szukaj w Google Lens (Ctrl+klik: karta w tle, Shift+klik: nowa karta)';
-    btn.innerHTML = `${LENS_SVG}<span class="vinted-lens-btn__label">Lens</span>`;
+    btn.innerHTML = LENS_SVG;
 
     const swallow = (e) => {
       e.preventDefault();
@@ -521,22 +521,19 @@
     const inputEl = bar.querySelector('.vinted-price-bar__input');
     const sourceBadge = bar.querySelector('.vinted-price-bar__source');
     const suggestionsWrap = bar.querySelector('.vinted-price-bar__suggestions');
-    const identifyBtn = bar.querySelector('.vinted-price-bar__identify');
 
-    if (identifyBtn) {
-      identifyBtn.classList.remove('is-loading');
-      identifyBtn.textContent = 'Rozpoznaj z Lens';
-    }
+    bar.dataset.autoIdentifyStarted = '1';
 
     if (inputEl) {
       inputEl.value = payload.bestName;
+      inputEl.placeholder = 'Nazwa przedmiotu (EN)...';
       inputEl.dataset.userEdited = '1';
       inputEl.dataset.fromLens = '1';
     }
 
     if (sourceBadge) {
       sourceBadge.textContent = '✓ Z Google Lens (EN)';
-      sourceBadge.classList.remove('is-hidden');
+      sourceBadge.classList.remove('is-hidden', 'is-loading');
     }
 
     if (suggestionsWrap) {
@@ -570,6 +567,69 @@
     }
 
     requestPriceEstimates(bar, payload.bestName, false);
+  }
+
+  function startAutoLensIdentify(bar) {
+    if (!bar || !bar.isConnected || bar.dataset.autoIdentifyStarted === '1') {
+      return;
+    }
+    if (!settings.enabled || !settings.autoIdentifyWithLens) {
+      return;
+    }
+
+    const inputEl = bar.querySelector('.vinted-price-bar__input');
+    const sourceBadge = bar.querySelector('.vinted-price-bar__source');
+    if (inputEl && (inputEl.value.trim() || inputEl.dataset.userEdited === '1')) {
+      bar.dataset.autoIdentifyStarted = '1';
+      return;
+    }
+
+    const photoUrl = findPrimaryItemPhotoUrl();
+    if (!photoUrl) {
+      return;
+    }
+
+    bar.dataset.autoIdentifyStarted = '1';
+    if (inputEl) {
+      inputEl.placeholder = 'Rozpoznaję zdjęcie w Google Lens…';
+    }
+    if (sourceBadge) {
+      sourceBadge.textContent = 'Rozpoznawanie zdjęcia w Google Lens…';
+      sourceBadge.classList.remove('is-hidden');
+      sourceBadge.classList.add('is-loading');
+    }
+
+    try {
+      chrome.runtime.sendMessage(
+        {
+          type: 'AUTO_IDENTIFY_WITH_LENS',
+          imageUrl: photoUrl,
+          itemPath: bar.dataset.itemPath || location.pathname
+        },
+        (response) => {
+          void chrome.runtime.lastError;
+          if (!bar.isConnected) {
+            return;
+          }
+          if (response && response.ok && response.cached && response.cached.bestName) {
+            applyLensIdentificationToBar(bar, response.cached);
+          } else if (!response || !response.ok) {
+            if (sourceBadge) {
+              sourceBadge.classList.add('is-hidden');
+              sourceBadge.classList.remove('is-loading');
+            }
+            if (inputEl && !inputEl.value) {
+              inputEl.placeholder = 'Kliknij ikonę aparatu na zdjęciu lub wpisz nazwę...';
+            }
+          }
+        }
+      );
+    } catch {
+      if (sourceBadge) {
+        sourceBadge.classList.add('is-hidden');
+        sourceBadge.classList.remove('is-loading');
+      }
+    }
   }
 
   function getActivePortals() {
@@ -847,6 +907,9 @@
             requestPriceEstimates(existing, inputEl.value, false);
           }
         }
+        if (existing.dataset.autoIdentifyStarted !== '1') {
+          startAutoLensIdentify(existing);
+        }
         return;
       }
       existing.remove();
@@ -863,6 +926,7 @@
     bar.dataset.itemPath = currentPath;
     bar.dataset.portalSig = portalSignature;
     bar.dataset.detectedQuery = detectedQuery;
+    bar.dataset.autoIdentifyStarted = '0';
 
     bar.innerHTML = `
       <div class="vinted-price-bar__header">
@@ -870,10 +934,9 @@
           <svg class="vinted-price-bar__icon" viewBox="0 0 24 24" width="14" height="14" aria-hidden="true">
             <path fill="currentColor" d="M21 20.25 16.65 15.9a7.5 7.5 0 1 0-1.06 1.06L19.94 21.3a.75.75 0 0 0 1.06-1.05ZM10.5 16.5a6 6 0 1 1 0-12 6 6 0 0 1 0 12Z"/>
           </svg>
-          Sprawdź nazwę i ceny
+          Sprawdź ceny na innych portalach
         </span>
         <div class="vinted-price-bar__actions">
-          <button type="button" class="vinted-price-bar__identify" title="Zczytaj główne zdjęcie w Google Lens (EN) i automatycznie wpisz angielską nazwę">Rozpoznaj z Lens</button>
           <button type="button" class="vinted-price-bar__calc" title="Przelicz średnie ceny w PLN dla wpisanej nazwy">Policz</button>
           <button type="button" class="vinted-price-bar__reset" title="Wpisz tytuł z ogłoszenia Vinted">↺</button>
         </div>
@@ -882,7 +945,7 @@
         <input
           type="text"
           class="vinted-price-bar__input"
-          placeholder="Kliknij „Rozpoznaj z Lens”, aby pobrać angielską nazwę ze zdjęcia..."
+          placeholder="Rozpoznaję zdjęcie w Google Lens…"
           aria-label="Angielska nazwa przedmiotu do sprawdzenia cen"
         />
         <button type="button" class="vinted-price-bar__clear" title="Wyczyść pole" aria-label="Wyczyść pole">×</button>
@@ -899,7 +962,6 @@
     const clearBtn = bar.querySelector('.vinted-price-bar__clear');
     const resetBtn = bar.querySelector('.vinted-price-bar__reset');
     const calcBtn = bar.querySelector('.vinted-price-bar__calc');
-    const identifyBtn = bar.querySelector('.vinted-price-bar__identify');
     const sourceBadge = bar.querySelector('.vinted-price-bar__source');
     const suggestionsWrap = bar.querySelector('.vinted-price-bar__suggestions');
     const pillsWrap = bar.querySelector('.vinted-price-bar__pills');
@@ -963,62 +1025,27 @@
       requestPriceEstimates(bar, q, true);
     });
 
-    identifyBtn.addEventListener('click', (e) => {
-      e.preventDefault();
-      e.stopPropagation();
-      const photoUrl = findPrimaryItemPhotoUrl();
-      if (!photoUrl) {
-        return;
-      }
-      identifyBtn.classList.add('is-loading');
-      identifyBtn.textContent = 'Szukam w Lens…';
-
-      const modeOverride = e.ctrlKey || e.metaKey
-        ? 'tab-background'
-        : e.shiftKey
-          ? 'tab-active'
-          : undefined;
-
-      try {
-        chrome.runtime.sendMessage(
-          {
-            type: 'OPEN_GOOGLE_LENS',
-            imageUrl: photoUrl,
-            modeOverride,
-            itemPath: currentPath
-          },
-          () => {
-            void chrome.runtime.lastError;
-            setTimeout(() => {
-              if (identifyBtn.isConnected && identifyBtn.classList.contains('is-loading')) {
-                identifyBtn.classList.remove('is-loading');
-                identifyBtn.textContent = 'Rozpoznaj z Lens';
-              }
-            }, 6000);
-          }
-        );
-      } catch {
-        identifyBtn.classList.remove('is-loading');
-        identifyBtn.textContent = 'Rozpoznaj z Lens';
-      }
-    });
-
     renderPriceBarPortals(pillsWrap, inputEl, activePortals);
     anchor.node.insertAdjacentElement(anchor.position, bar);
 
-    // Restore previously identified Google Lens English name for this listing if cached
+    // Check cache first; if not cached yet, automatically identify via Google Lens
     try {
       chrome.runtime.sendMessage(
         { type: 'GET_CACHED_LENS_NAME', itemPath: currentPath },
         (response) => {
           void chrome.runtime.lastError;
-          if (bar.isConnected && response && response.ok && response.cached && response.cached.bestName) {
+          if (!bar.isConnected) {
+            return;
+          }
+          if (response && response.ok && response.cached && response.cached.bestName) {
             applyLensIdentificationToBar(bar, response.cached);
+          } else {
+            startAutoLensIdentify(bar);
           }
         }
       );
     } catch {
-      // Ignore
+      startAutoLensIdentify(bar);
     }
   }
 
@@ -1206,6 +1233,22 @@
       const bar = document.querySelector(`[${PRICE_BAR_ATTR}="1"]`);
       if (bar && (!message.itemPath || bar.dataset.itemPath === message.itemPath)) {
         applyLensIdentificationToBar(bar, message);
+      }
+      return;
+    }
+
+    if (message.type === 'LENS_IDENTIFY_FAILED') {
+      const bar = document.querySelector(`[${PRICE_BAR_ATTR}="1"]`);
+      if (bar && (!message.itemPath || bar.dataset.itemPath === message.itemPath)) {
+        const sourceBadge = bar.querySelector('.vinted-price-bar__source');
+        const inputEl = bar.querySelector('.vinted-price-bar__input');
+        if (sourceBadge) {
+          sourceBadge.classList.add('is-hidden');
+          sourceBadge.classList.remove('is-loading');
+        }
+        if (inputEl && !inputEl.value) {
+          inputEl.placeholder = 'Kliknij ikonę aparatu na zdjęciu lub wpisz nazwę...';
+        }
       }
     }
   });
