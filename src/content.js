@@ -937,7 +937,6 @@
         validEntries.reduce((sum, entry) => sum + entry.stats.average, 0) / validEntries.length
       );
       const sourceNames = validEntries.map((entry) => entry.portal.label).join(', ');
-      const portalCountLabel = validEntries.length === 1 ? '1 portalu' : `${validEntries.length} portali`;
 
       const { totalPricePln } = findVintedItemPriceElements();
       let verdict = null;
@@ -947,11 +946,11 @@
         const diffPct = Math.round(((totalPricePln - combinedAvg) / combinedAvg) * 100);
         if (totalPricePln <= combinedAvg) {
           verdict = 'good';
-          const pctText = diffPct < 0 ? ` (${diffPct}%)` : '';
-          verdictHtml = `<span class="vinted-price-verdict vinted-price-verdict--good">Dobra oferta${pctText}</span>`;
+          const pctLabel = diffPct < 0 ? `${diffPct}%` : '0%';
+          verdictHtml = `<span class="vinted-price-verdict vinted-price-verdict--good" title="Dobra oferta">${pctLabel}</span>`;
         } else {
           verdict = 'expensive';
-          verdictHtml = `<span class="vinted-price-verdict vinted-price-verdict--expensive">Za drogie (+${diffPct}%)</span>`;
+          verdictHtml = `<span class="vinted-price-verdict vinted-price-verdict--expensive" title="Za drogie">+${diffPct}%</span>`;
         }
       }
 
@@ -960,7 +959,7 @@
       summaryEl.classList.remove('is-placeholder');
       summaryEl.innerHTML =
         `<span class="vinted-price-bar__summary-text">` +
-        `Śr. z ${portalCountLabel} (${sourceNames}): <strong>~${formatPln(combinedAvg)}</strong>` +
+        `${sourceNames}: <strong>~${formatPln(combinedAvg)}</strong>` +
         `</span>${verdictHtml}`;
       return;
     }
