@@ -28,7 +28,7 @@
       accent: 'grailed',
       supportsBackgroundFetch: false,
       iconSvg:
-        '<svg viewBox="0 0 20 20" width="15" height="15" aria-hidden="true"><rect width="20" height="20" rx="5" fill="#111111"/><text x="10" y="14.2" text-anchor="middle" fill="#ffffff" font-family="Arial,sans-serif" font-size="12.5" font-weight="800">G</text></svg>',
+        '<svg viewBox="0 0 20 20" width="15" height="15" aria-hidden="true"><rect width="20" height="20" rx="5" fill="#111111"/><text x="10" y="14.2" text-anchor="middle" fill="#ffffff" font-family="V-Inter,Inter,Helvetica Neue,Arial,sans-serif" font-size="12.5" font-weight="800">G</text></svg>',
       buildUrl: (q) => `https://www.grailed.com/shop?query=${encodeURIComponent(q)}`
     }),
     Object.freeze({
@@ -38,7 +38,7 @@
       accent: 'depop',
       supportsBackgroundFetch: false,
       iconSvg:
-        '<svg viewBox="0 0 20 20" width="15" height="15" aria-hidden="true"><rect width="20" height="20" rx="5" fill="#ff2300"/><text x="10" y="14.4" text-anchor="middle" fill="#ffffff" font-family="Arial,sans-serif" font-size="13" font-weight="800">d</text></svg>',
+        '<svg viewBox="0 0 20 20" width="15" height="15" aria-hidden="true"><rect width="20" height="20" rx="5" fill="#ff2300"/><text x="10" y="14.4" text-anchor="middle" fill="#ffffff" font-family="V-Inter,Inter,Helvetica Neue,Arial,sans-serif" font-size="13" font-weight="800">d</text></svg>',
       buildUrl: (q) => `https://www.depop.com/search/?q=${encodeURIComponent(q)}`
     }),
     Object.freeze({
