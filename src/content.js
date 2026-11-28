@@ -55,6 +55,7 @@
     }
     root.classList.toggle('vinted-lens--hover-only', settings.buttonVisibility === 'hover');
     root.classList.toggle('vinted-lens--disabled', !settings.enabled);
+    root.classList.toggle('vinted-lens--dark-mode', Boolean(settings.vintedDarkMode));
   }
 
   function isItemDetailPage() {

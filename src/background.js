@@ -20,6 +20,7 @@ const SESSION_PRICE_CACHE_KEY = 'vintedPriceStatsCache';
 const SESSION_VINTED_TABS_KEY = 'vintedActiveVintedTabs';
 const SESSION_LENS_SESSIONS_KEY = 'vintedLensIdentifySessions';
 const SESSION_LENS_NAME_CACHE_KEY = 'vintedLensNameCache';
+const SESSION_PORTAL_ORIGINS_KEY = 'vintedPortalOriginQueries';
 const LOCAL_RATES_KEY = 'vintedPlnExchangeRates';
 
 const CREATION_GRACE_MS = 550;
@@ -617,7 +618,52 @@ async function handleFetchPriceEstimates(query, portalIds, force, senderTabId) {
   return { ok: true, results };
 }
 
-async function handleReportPortalPrices(portalId, query, rawPriceEntries) {
+async function registerPortalOriginQuery(portalTabId, originalQuery) {
+  if (typeof portalTabId !== 'number' || !originalQuery) {
+    return;
+  }
+  try {
+    const data = await chrome.storage.session.get(SESSION_PORTAL_ORIGINS_KEY);
+    const map = data[SESSION_PORTAL_ORIGINS_KEY] && typeof data[SESSION_PORTAL_ORIGINS_KEY] === 'object'
+      ? data[SESSION_PORTAL_ORIGINS_KEY]
+      : {};
+    map[String(portalTabId)] = originalQuery;
+    await chrome.storage.session.set({ [SESSION_PORTAL_ORIGINS_KEY]: map });
+  } catch {
+    // Ignore
+  }
+}
+
+async function getPortalOriginQuery(portalTabId) {
+  if (typeof portalTabId !== 'number') {
+    return null;
+  }
+  try {
+    const data = await chrome.storage.session.get(SESSION_PORTAL_ORIGINS_KEY);
+    const map = data[SESSION_PORTAL_ORIGINS_KEY] || {};
+    return typeof map[String(portalTabId)] === 'string' ? map[String(portalTabId)] : null;
+  } catch {
+    return null;
+  }
+}
+
+async function removePortalOriginQuery(portalTabId) {
+  if (typeof portalTabId !== 'number') {
+    return;
+  }
+  try {
+    const data = await chrome.storage.session.get(SESSION_PORTAL_ORIGINS_KEY);
+    const map = data[SESSION_PORTAL_ORIGINS_KEY] || {};
+    if (Object.prototype.hasOwnProperty.call(map, String(portalTabId))) {
+      delete map[String(portalTabId)];
+      await chrome.storage.session.set({ [SESSION_PORTAL_ORIGINS_KEY]: map });
+    }
+  } catch {
+    // Ignore
+  }
+}
+
+async function handleReportPortalPrices(portalId, query, rawPriceEntries, portalTabId) {
   const normalized = normalizeQueryKey(query);
   if (!portalId || !normalized || !Array.isArray(rawPriceEntries)) {
     return { ok: false };
@@ -643,6 +689,14 @@ async function handleReportPortalPrices(portalId, query, rawPriceEntries) {
   const fullStats = Object.assign({ status: 'ok', source: 'live' }, stats);
   await savePriceCacheEntry(portalId, query, fullStats);
   await broadcastPriceUpdate(portalId, query, fullStats);
+
+  // Also cache & broadcast under the full original Vinted query if simplified for Grailed/Depop/Vestiaire
+  const originQuery = await getPortalOriginQuery(portalTabId);
+  if (originQuery && normalizeQueryKey(originQuery) !== normalized) {
+    await savePriceCacheEntry(portalId, originQuery, fullStats);
+    await broadcastPriceUpdate(portalId, originQuery, fullStats);
+  }
+
   return { ok: true, stats: fullStats };
 }
 
@@ -794,6 +848,7 @@ chrome.tabs.onRemoved.addListener(async (removedTabId) => {
   await untrackLensTab(removedTabId);
   await unregisterVintedTab(removedTabId);
   await removeLensIdentifySession(removedTabId);
+  await removePortalOriginQuery(removedTabId);
 });
 
 async function tryReusePopupWindow(targetUrl, sourceWindowId) {
@@ -961,7 +1016,11 @@ async function openPortalSearch(portalId, query, options = {}) {
   if (!portalUrl) {
     return { ok: false, error: 'Nieprawidłowy portal lub puste zapytanie.' };
   }
-  return openLookupUrl(portalUrl, options);
+  const result = await openLookupUrl(portalUrl, options);
+  if (result.ok && typeof result.openedTabId === 'number') {
+    await registerPortalOriginQuery(result.openedTabId, query);
+  }
+  return result;
 }
 
 chrome.contextMenus.onClicked.addListener(async (info, tab) => {
@@ -1049,7 +1108,12 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   }
 
   if (message.type === 'REPORT_PORTAL_PRICES') {
-    handleReportPortalPrices(message.portalId, message.query, message.prices)
+    handleReportPortalPrices(
+      message.portalId,
+      message.query,
+      message.prices,
+      sender && sender.tab ? sender.tab.id : undefined
+    )
       .then((result) => sendResponse(result))
       .catch((err) => sendResponse({ ok: false, error: String(err) }));
     return true;

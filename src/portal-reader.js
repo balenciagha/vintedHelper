@@ -4,14 +4,23 @@
   }
   window.__vintedPortalReaderInitialized = true;
 
-  const { DEFAULT_SETTINGS, normalizeSettings, parsePriceText, formatPln } = window.VintedLensShared;
+  const {
+    DEFAULT_SETTINGS,
+    normalizeSettings,
+    parsePriceText,
+    formatPln,
+    broadenQueryOneStep,
+    buildPortalUrl
+  } = window.VintedLensShared;
 
   const BANNER_ID = 'vinted-portal-price-banner';
+  const RETRY_GUARD_KEY = 'vintedHelperBroadenAttempted';
   let settings = Object.assign({}, DEFAULT_SETTINGS);
   let dismissed = false;
   let lastReportedKey = '';
   let lastReportedCount = 0;
   let scanTimer = null;
+  let broadenChecked = false;
 
   function detectPortalContext() {
     const host = location.hostname.toLowerCase();
@@ -298,10 +307,57 @@
     scanTimer = setTimeout(runScan, delay);
   }
 
+  function pageShowsZeroResults() {
+    const bodyText = (document.body ? document.body.innerText : '').slice(0, 6000);
+    return /(?:no\s+results\s+found|0\s+results|0\s+listings|we\s+couldn'?t\s+find|no\s+items\s+found|nothing\s+matches|sorry,\s+no\s+results|brak\s+wyników|aucun\s+résultat)/i.test(
+      bodyText
+    );
+  }
+
+  function maybeBroadenEmptySearch(ctx) {
+    if (broadenChecked || !ctx || !ctx.query) {
+      return;
+    }
+    if (!['grailed', 'depop', 'vestiaire'].includes(ctx.portalId)) {
+      return;
+    }
+    const params = new URLSearchParams(location.search);
+    if (params.get('vh_b') === '1') {
+      return;
+    }
+    broadenChecked = true;
+
+    const prices = collectPortalPrices(ctx);
+    if (prices.length > 0) {
+      return;
+    }
+    if (!pageShowsZeroResults()) {
+      return;
+    }
+
+    const broader = broadenQueryOneStep(ctx.query);
+    if (!broader) {
+      return;
+    }
+
+    const nextUrl = buildPortalUrl(ctx.portalId, broader);
+    if (nextUrl) {
+      const sep = nextUrl.includes('?') ? '&' : '?';
+      const target = `${nextUrl}${sep}vh_b=1`;
+      if (target !== location.href) {
+        location.replace(target);
+      }
+    }
+  }
+
   function start() {
     scheduleScan(250);
     setTimeout(() => scheduleScan(0), 1100);
-    setTimeout(() => scheduleScan(0), 2600);
+    setTimeout(() => {
+      scheduleScan(0);
+      const ctx = detectPortalContext();
+      maybeBroadenEmptySearch(ctx);
+    }, 2600);
 
     const observer = new MutationObserver(() => {
       scheduleScan(400);

@@ -62,6 +62,7 @@
 
   const DEFAULT_SETTINGS = Object.freeze({
     enabled: true,
+    vintedDarkMode: false,
     openMode: 'popup', // 'popup' | 'tab-active' | 'tab-background'
     lensLanguage: 'en', // 'en' | 'pl' | 'auto'
     popupWidth: 560,
@@ -126,6 +127,7 @@
       ? Math.round(width)
       : DEFAULT_SETTINGS.popupWidth;
     merged.enabled = Boolean(merged.enabled);
+    merged.vintedDarkMode = Boolean(merged.vintedDarkMode);
     merged.reusePopup = Boolean(merged.reusePopup);
     merged.autoCloseOnReturn = Boolean(merged.autoCloseOnReturn);
     merged.showOnFeed = Boolean(merged.showOnFeed);
@@ -167,8 +169,152 @@
     return base;
   }
 
+  const RESALE_STOP_WORDS = new Set([
+    'x',
+    'by',
+    'for',
+    'the',
+    'and',
+    'with',
+    'in',
+    'of',
+    'men',
+    'mens',
+    'women',
+    'womens',
+    'unisex',
+    'kids',
+    'youth',
+    'gs',
+    'ps',
+    'td',
+    'adult',
+    'authentic',
+    'original',
+    'official',
+    'limited',
+    'edition',
+    'special',
+    'anniversary',
+    'collab',
+    'collaboration',
+    'rare',
+    'deadstock',
+    'ds',
+    'vnds',
+    'nwt',
+    'bnwt',
+    'nwot',
+    'brand',
+    'new',
+    'used',
+    'pre-owned',
+    'preowned',
+    'size',
+    'sz'
+  ]);
+
+  const COLOR_WORDS = new Set([
+    'white',
+    'black',
+    'grey',
+    'gray',
+    'red',
+    'blue',
+    'green',
+    'pink',
+    'brown',
+    'beige',
+    'cream',
+    'sail',
+    'navy',
+    'yellow',
+    'orange',
+    'purple',
+    'silver',
+    'gold',
+    'tan',
+    'olive',
+    'khaki',
+    'burgundy',
+    'multicolor',
+    'multi'
+  ]);
+
+  function isSkuCode(word) {
+    // Matches style/SKU codes like IG1115, DZ5485-612, CW2288, FQ8127-100
+    return /^[a-z]{1,4}\d{3,6}(?:-[a-z0-9]{2,4})?$/i.test(word);
+  }
+
+  function isOrdinalYearWord(word) {
+    return /^(?:\d{1,2}(?:st|nd|rd|th)|19\d{2}|20\d{2})$/i.test(word);
+  }
+
+  function simplifyQueryForPortal(portalId, rawQuery) {
+    if (typeof rawQuery !== 'string') {
+      return '';
+    }
+
+    // Remove quotes, pipes, slashes, brackets that break strict Algolia/portal search
+    let cleaned = rawQuery
+      .replace(/["'“”‘’`()\[\]{}|/\\]+/g, ' ')
+      .replace(/\s+[-–—:]+\s+/g, ' ')
+      .replace(/[,;!?]+/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+
+    if (!cleaned) {
+      return '';
+    }
+
+    // eBay handles full detailed queries well
+    if (portalId === 'ebay' || portalId === 'ebaySold') {
+      return cleaned;
+    }
+
+    // Grailed, Depop, and Vestiaire use strict AND matching: keep core brand + model words
+    const maxWords = portalId === 'grailed' ? 5 : 4;
+    const rawWords = cleaned.split(/\s+/);
+    const deduped = [];
+    const seen = new Set();
+
+    for (const word of rawWords) {
+      const lower = word.toLowerCase().replace(/^['’]|['’]s$/g, '');
+      if (!lower || seen.has(lower)) continue;
+      if (RESALE_STOP_WORDS.has(lower)) continue;
+      if (isSkuCode(word) || isOrdinalYearWord(word)) continue;
+      seen.add(lower);
+      deduped.push(word);
+    }
+
+    // If still longer than maxWords, drop trailing/generic color words first
+    let pruned = deduped;
+    if (pruned.length > maxWords) {
+      const withoutColors = pruned.filter((w, idx) => {
+        const lower = w.toLowerCase();
+        // Keep color word if it's part of a brand name at start (e.g. "Off-White", "Black Scale")
+        if (idx === 0) return true;
+        return !COLOR_WORDS.has(lower);
+      });
+      if (withoutColors.length >= 2) {
+        pruned = withoutColors;
+      }
+    }
+
+    const finalWords = (pruned.length >= 2 ? pruned : rawWords).slice(0, maxWords);
+    return finalWords.join(' ').trim();
+  }
+
+  function broadenQueryOneStep(query) {
+    const words = typeof query === 'string' ? query.trim().split(/\s+/).filter(Boolean) : [];
+    if (words.length <= 2) {
+      return null;
+    }
+    return words.slice(0, words.length - 1).join(' ');
+  }
+
   function buildPortalUrl(portalId, query) {
-    const cleaned = typeof query === 'string' ? query.trim() : '';
+    const cleaned = simplifyQueryForPortal(portalId, query);
     if (!cleaned) {
       return null;
     }
@@ -329,6 +475,8 @@
     normalizeQueryKey,
     buildLensUrl,
     buildPortalUrl,
+    simplifyQueryForPortal,
+    broadenQueryOneStep,
     isValidHttpUrl,
     parsePriceText,
     computePriceStats,

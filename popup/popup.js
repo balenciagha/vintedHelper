@@ -3,6 +3,7 @@
 
   const els = {
     enabled: document.getElementById('enabled'),
+    vintedDarkMode: document.getElementById('vintedDarkMode'),
     settingsBody: document.getElementById('settings-body'),
     openModes: Array.from(document.querySelectorAll('input[name="openMode"]')),
     popupOptions: document.getElementById('popup-options'),
@@ -61,6 +62,7 @@
   }
 
   function updateVisibilityStates(settings) {
+    document.body.classList.toggle('is-dark', Boolean(settings.vintedDarkMode));
     els.settingsBody.classList.toggle('is-disabled', !settings.enabled);
     els.popupOptions.classList.toggle('is-hidden', settings.openMode !== 'popup');
     els.portalChips.classList.toggle('is-hidden', !settings.showPriceBar);
@@ -70,6 +72,7 @@
 
   function render(settings) {
     els.enabled.checked = settings.enabled;
+    els.vintedDarkMode.checked = settings.vintedDarkMode;
     for (const radio of els.openModes) {
       radio.checked = radio.value === settings.openMode;
     }
@@ -100,6 +103,7 @@
 
     return normalizeSettings({
       enabled: els.enabled.checked,
+      vintedDarkMode: els.vintedDarkMode.checked,
       openMode: selectedMode ? selectedMode.value : DEFAULT_SETTINGS.openMode,
       popupWidth: Number(els.popupWidth.value),
       reusePopup: els.reusePopup.checked,
@@ -130,6 +134,7 @@
   });
 
   els.enabled.addEventListener('change', save);
+  els.vintedDarkMode.addEventListener('change', save);
   els.openModes.forEach((radio) => radio.addEventListener('change', save));
   els.popupWidth.addEventListener('change', save);
   els.reusePopup.addEventListener('change', save);

@@ -432,3 +432,154 @@ html.vinted-lens--disabled .vinted-price-bar {
   border-color: #f3d7a3;
   color: #9a5d07;
 }
+
+/* =========================================================
+   Vinted Dark Mode (preserves true colors on all photos)
+   ========================================================= */
+html.vinted-lens--dark-mode {
+  filter: invert(0.91) hue-rotate(180deg);
+  background-color: #15181b !important;
+  color-scheme: dark;
+}
+
+html.vinted-lens--dark-mode img,
+html.vinted-lens--dark-mode video,
+html.vinted-lens--dark-mode canvas,
+html.vinted-lens--dark-mode iframe,
+html.vinted-lens--dark-mode [style*="background-image"],
+html.vinted-lens--dark-mode .vinted-lens-btn,
+html.vinted-lens--dark-mode .vinted-price-bar {
+  filter: invert(1) hue-rotate(180deg);
+}
+
+/* Avoid double-inverting nested media inside already re-inverted containers */
+html.vinted-lens--dark-mode [style*="background-image"] img,
+html.vinted-lens--dark-mode .vinted-price-bar img,
+html.vinted-lens--dark-mode .vinted-price-bar svg {
+  filter: none !important;
+}
+
+/* Dedicated native dark theme for our own price comparison bar */
+html.vinted-lens--dark-mode .vinted-price-bar {
+  background: #1b2126;
+  border-color: #2f3a43;
+  color: #edf2f5;
+}
+
+html.vinted-lens--dark-mode .vinted-price-bar__title {
+  color: #46c8d3;
+}
+
+html.vinted-lens--dark-mode .vinted-price-bar__calc {
+  background: #14363a;
+  border-color: #1f5c63;
+  color: #7ee7ef;
+}
+
+html.vinted-lens--dark-mode .vinted-price-bar__calc:hover {
+  background: #007782;
+  border-color: #007782;
+  color: #ffffff;
+}
+
+html.vinted-lens--dark-mode .vinted-price-bar__reset {
+  background: #232b31;
+  border-color: #36424c;
+  color: #c5d1d9;
+}
+
+html.vinted-lens--dark-mode .vinted-price-bar__reset:hover {
+  background: #14363a;
+  border-color: #46c8d3;
+  color: #7ee7ef;
+}
+
+html.vinted-lens--dark-mode .vinted-price-bar__input {
+  background: #12171b !important;
+  border-color: #35414b !important;
+  color: #f1f5f8 !important;
+  -webkit-text-fill-color: #f1f5f8 !important;
+}
+
+html.vinted-lens--dark-mode .vinted-price-bar__input::placeholder {
+  color: #82929e !important;
+  -webkit-text-fill-color: #82929e !important;
+}
+
+html.vinted-lens--dark-mode .vinted-price-bar__input:focus {
+  border-color: #46c8d3 !important;
+  box-shadow: 0 0 0 2px rgba(70, 200, 211, 0.22);
+}
+
+html.vinted-lens--dark-mode .vinted-price-bar__clear {
+  color: #9aa9b5;
+}
+
+html.vinted-lens--dark-mode .vinted-price-bar__clear:hover {
+  background: #273138;
+  color: #ffffff;
+}
+
+html.vinted-lens--dark-mode .vinted-price-bar__source {
+  background: #143524;
+  color: #6ee7a8;
+}
+
+html.vinted-lens--dark-mode .vinted-price-bar__source.is-loading {
+  background: #14363a;
+  color: #7ee7ef;
+}
+
+html.vinted-lens--dark-mode .vinted-price-bar__sugg-toggle,
+html.vinted-lens--dark-mode .vinted-lens-suggestion {
+  background: #232b31;
+  border-color: #36424c;
+  color: #d5dfe6;
+}
+
+html.vinted-lens--dark-mode .vinted-price-bar__sugg-toggle:hover,
+html.vinted-lens--dark-mode .vinted-lens-suggestion:hover {
+  background: #14363a;
+  border-color: #46c8d3;
+  color: #ffffff;
+}
+
+html.vinted-lens--dark-mode .vinted-price-bar__summary {
+  border-top-color: #2f3a43;
+  color: #b4c2cc;
+}
+
+html.vinted-lens--dark-mode .vinted-price-pill__price {
+  background: rgba(0, 0, 0, 0.35);
+  color: #ffffff;
+}
+
+html.vinted-lens--dark-mode .vinted-price-pill--ebay-sold {
+  background: #153523;
+  border-color: #235c3c;
+  color: #86efac;
+}
+
+html.vinted-lens--dark-mode .vinted-price-pill--ebay {
+  background: #162b46;
+  border-color: #264c7d;
+  color: #93c5fd;
+}
+
+html.vinted-lens--dark-mode .vinted-price-pill--grailed {
+  background: #262c32;
+  border-color: #3e4750;
+  color: #edf2f5;
+}
+
+html.vinted-lens--dark-mode .vinted-price-pill--depop {
+  background: #3d1c1b;
+  border-color: #6e2d2b;
+  color: #fca5a5;
+}
+
+html.vinted-lens--dark-mode .vinted-price-pill--vestiaire {
+  background: #3b2b14;
+  border-color: #6b4c1f;
+  color: #fcd34d;
+}
