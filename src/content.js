@@ -4,7 +4,14 @@
   }
   window.__vintedLensHelperInitialized = true;
 
-  const { PRICE_PORTALS, DEFAULT_SETTINGS, normalizeSettings, isValidHttpUrl } = window.VintedLensShared;
+  const {
+    PRICE_PORTALS,
+    DEFAULT_SETTINGS,
+    normalizeSettings,
+    normalizeQueryKey,
+    isValidHttpUrl,
+    formatPln
+  } = window.VintedLensShared;
 
   const BTN_ATTR = 'data-vinted-lens-btn';
   const HOST_ATTR = 'data-vinted-lens-host';
@@ -37,6 +44,9 @@
   let settings = Object.assign({}, DEFAULT_SETTINGS);
   let scanScheduled = false;
   let lastUrl = location.href;
+  let priceInputDebounce = null;
+  let activeFetchToken = 0;
+  const localPriceStats = new Map();
 
   function applyRootClasses() {
     const root = document.documentElement;
@@ -545,15 +555,146 @@
     }
   }
 
+  function getStatsCacheKey(portalId, query) {
+    return `${portalId}::${normalizeQueryKey(query)}`;
+  }
+
+  function updatePriceBarSummary(bar, query, portals) {
+    const summaryEl = bar.querySelector('.vinted-price-bar__summary');
+    if (!summaryEl) {
+      return;
+    }
+
+    const validEntries = [];
+    for (const portal of portals) {
+      const stats = localPriceStats.get(getStatsCacheKey(portal.id, query));
+      if (stats && stats.status === 'ok' && typeof stats.average === 'number') {
+        validEntries.push({ portal, stats });
+      }
+    }
+
+    if (validEntries.length === 0) {
+      summaryEl.textContent = '';
+      summaryEl.classList.add('is-empty');
+      return;
+    }
+
+    const primary = validEntries[0];
+    summaryEl.classList.remove('is-empty');
+    summaryEl.textContent =
+      `${primary.portal.label}: śr. ~${formatPln(primary.stats.average)} ` +
+      `(mediana ${formatPln(primary.stats.median)}, zakres ${formatPln(primary.stats.min)}–${formatPln(primary.stats.max)}, ${primary.stats.count} ofert)`;
+  }
+
+  function applyPriceBadgesToBar(bar, query, loadingPortalIds = new Set()) {
+    const pillsWrap = bar.querySelector('.vinted-price-bar__pills');
+    if (!pillsWrap) {
+      return;
+    }
+    const portals = getActivePortals();
+
+    for (const pill of pillsWrap.querySelectorAll('.vinted-price-pill')) {
+      const portalId = pill.dataset.portalId;
+      const portal = PRICE_PORTALS.find((p) => p.id === portalId);
+      const priceSpan = pill.querySelector('.vinted-price-pill__price');
+      if (!portal || !priceSpan) {
+        continue;
+      }
+
+      const stats = localPriceStats.get(getStatsCacheKey(portalId, query));
+      if (stats && stats.status === 'ok' && typeof stats.average === 'number') {
+        priceSpan.textContent = `~${formatPln(stats.average)}`;
+        priceSpan.className = 'vinted-price-pill__price is-visible';
+        pill.title =
+          `${portal.title}\n` +
+          `Średnia: ${formatPln(stats.average)} | Mediana: ${formatPln(stats.median)} | ` +
+          `Zakres: ${formatPln(stats.min)}–${formatPln(stats.max)} (${stats.count} ofert)\n` +
+          `Kliknij, aby zobaczyć szczegóły`;
+      } else if (loadingPortalIds.has(portalId)) {
+        priceSpan.textContent = '…';
+        priceSpan.className = 'vinted-price-pill__price is-loading';
+        pill.title = `${portal.title} (pobieranie średniej ceny...)`;
+      } else {
+        priceSpan.textContent = '';
+        priceSpan.className = 'vinted-price-pill__price';
+        pill.title = `${portal.title} (kliknij, aby sprawdzić i policzyć średnią)`;
+      }
+    }
+
+    updatePriceBarSummary(bar, query, portals);
+  }
+
+  function requestPriceEstimates(bar, query, force = false) {
+    const cleaned = cleanText(query);
+    if (!cleaned || cleaned.length < 2) {
+      applyPriceBadgesToBar(bar, '');
+      return;
+    }
+
+    const portals = getActivePortals();
+    const portalIds = portals.map((p) => p.id);
+    if (portalIds.length === 0) {
+      return;
+    }
+
+    const token = ++activeFetchToken;
+    bar.dataset.lastFetchedQuery = normalizeQueryKey(cleaned);
+
+    const loadingSet = new Set();
+    if (force || settings.autoFetchPrices) {
+      for (const p of portals) {
+        if (p.supportsBackgroundFetch && (force || !localPriceStats.has(getStatsCacheKey(p.id, cleaned)))) {
+          loadingSet.add(p.id);
+        }
+      }
+    }
+    applyPriceBadgesToBar(bar, cleaned, loadingSet);
+
+    try {
+      chrome.runtime.sendMessage(
+        {
+          type: 'FETCH_PRICE_ESTIMATES',
+          query: cleaned,
+          portalIds,
+          force
+        },
+        (response) => {
+          void chrome.runtime.lastError;
+          if (token !== activeFetchToken || !bar.isConnected) {
+            return;
+          }
+          if (response && response.ok && response.results) {
+            for (const [portalId, stats] of Object.entries(response.results)) {
+              localPriceStats.set(getStatsCacheKey(portalId, cleaned), stats);
+            }
+          }
+          applyPriceBadgesToBar(bar, cleaned);
+        }
+      );
+    } catch {
+      applyPriceBadgesToBar(bar, cleaned);
+    }
+  }
+
   function renderPriceBarPortals(pillsWrap, inputEl, portals) {
     pillsWrap.innerHTML = '';
     for (const portal of portals) {
       const pill = document.createElement('button');
       pill.type = 'button';
       pill.className = `vinted-price-pill vinted-price-pill--${portal.accent}`;
-      pill.textContent = portal.label;
       pill.title = `${portal.title} (Ctrl+klik: karta w tle, Shift+klik: nowa karta)`;
       pill.dataset.portalId = portal.id;
+
+      const nameSpan = document.createElement('span');
+      nameSpan.className = 'vinted-price-pill__name';
+      nameSpan.textContent = portal.label;
+
+      const priceSpan = document.createElement('span');
+      priceSpan.className = 'vinted-price-pill__price';
+
+      pill.appendChild(nameSpan);
+      pill.appendChild(priceSpan);
+
       pill.addEventListener('click', (e) => {
         e.preventDefault();
         e.stopPropagation();
@@ -585,13 +726,19 @@
       if (sameItem) {
         const inputEl = existing.querySelector('.vinted-price-bar__input');
         const pillsWrap = existing.querySelector('.vinted-price-bar__pills');
+        let queryChanged = false;
         if (inputEl && inputEl.dataset.userEdited !== '1' && detectedQuery && inputEl.value !== detectedQuery) {
           inputEl.value = detectedQuery;
           existing.dataset.detectedQuery = detectedQuery;
+          queryChanged = true;
         }
         if (pillsWrap && existing.dataset.portalSig !== portalSignature) {
           renderPriceBarPortals(pillsWrap, inputEl, activePortals);
           existing.dataset.portalSig = portalSignature;
+          queryChanged = true;
+        }
+        if (queryChanged && inputEl && inputEl.value) {
+          requestPriceEstimates(existing, inputEl.value, false);
         }
         return;
       }
@@ -618,7 +765,10 @@
           </svg>
           Sprawdź ceny na innych portalach
         </span>
-        <button type="button" class="vinted-price-bar__reset" title="Przywróć nazwę z ogłoszenia">↺</button>
+        <div class="vinted-price-bar__actions">
+          <button type="button" class="vinted-price-bar__calc" title="Przelicz średnie ceny w PLN dla wpisanej nazwy">Policz</button>
+          <button type="button" class="vinted-price-bar__reset" title="Przywróć nazwę z ogłoszenia">↺</button>
+        </div>
       </div>
       <div class="vinted-price-bar__input-wrap">
         <input
@@ -630,11 +780,13 @@
         <button type="button" class="vinted-price-bar__clear" title="Wyczyść pole" aria-label="Wyczyść pole">×</button>
       </div>
       <div class="vinted-price-bar__pills"></div>
+      <div class="vinted-price-bar__summary is-empty"></div>
     `;
 
     const inputEl = bar.querySelector('.vinted-price-bar__input');
     const clearBtn = bar.querySelector('.vinted-price-bar__clear');
     const resetBtn = bar.querySelector('.vinted-price-bar__reset');
+    const calcBtn = bar.querySelector('.vinted-price-bar__calc');
     const pillsWrap = bar.querySelector('.vinted-price-bar__pills');
 
     inputEl.value = detectedQuery;
@@ -642,6 +794,12 @@
 
     inputEl.addEventListener('input', () => {
       inputEl.dataset.userEdited = '1';
+      clearTimeout(priceInputDebounce);
+      priceInputDebounce = setTimeout(() => {
+        if (bar.isConnected) {
+          requestPriceEstimates(bar, inputEl.value, false);
+        }
+      }, 750);
     });
 
     inputEl.addEventListener('keydown', (e) => {
@@ -659,6 +817,7 @@
       e.stopPropagation();
       inputEl.value = '';
       inputEl.dataset.userEdited = '1';
+      applyPriceBadgesToBar(bar, '');
       inputEl.focus();
     });
 
@@ -668,11 +827,22 @@
       const fresh = extractItemQuery() || bar.dataset.detectedQuery || '';
       inputEl.value = fresh;
       inputEl.dataset.userEdited = '0';
+      requestPriceEstimates(bar, fresh, false);
       inputEl.focus();
+    });
+
+    calcBtn.addEventListener('click', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      requestPriceEstimates(bar, inputEl.value, true);
     });
 
     renderPriceBarPortals(pillsWrap, inputEl, activePortals);
     anchor.node.insertAdjacentElement(anchor.position, bar);
+
+    if (detectedQuery) {
+      requestPriceEstimates(bar, detectedQuery, false);
+    }
   }
 
   function cleanupButtonsBySettings() {
@@ -837,6 +1007,20 @@
       { capture: true, passive: true }
     );
   }
+
+  chrome.runtime.onMessage.addListener((message) => {
+    if (!message || message.type !== 'PRICE_STATS_UPDATED') {
+      return;
+    }
+    if (message.portalId && message.query && message.stats) {
+      localPriceStats.set(getStatsCacheKey(message.portalId, message.query), message.stats);
+      const bar = document.querySelector(`[${PRICE_BAR_ATTR}="1"]`);
+      const inputEl = bar ? bar.querySelector('.vinted-price-bar__input') : null;
+      if (bar && inputEl && normalizeQueryKey(inputEl.value) === normalizeQueryKey(message.query)) {
+        applyPriceBadgesToBar(bar, inputEl.value);
+      }
+    }
+  });
 
   chrome.storage.onChanged.addListener((changes, areaName) => {
     if (areaName !== 'sync') {

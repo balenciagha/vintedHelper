@@ -13,6 +13,8 @@
     showOnGallery: document.getElementById('showOnGallery'),
     buttonVisibility: document.getElementById('buttonVisibility'),
     showPriceBar: document.getElementById('showPriceBar'),
+    autoFetchRow: document.getElementById('auto-fetch-row'),
+    autoFetchPrices: document.getElementById('autoFetchPrices'),
     portalChips: document.getElementById('portal-chips'),
     status: document.getElementById('status')
   };
@@ -54,6 +56,7 @@
     els.settingsBody.classList.toggle('is-disabled', !settings.enabled);
     els.popupOptions.classList.toggle('is-hidden', settings.openMode !== 'popup');
     els.portalChips.classList.toggle('is-hidden', !settings.showPriceBar);
+    els.autoFetchRow.style.display = settings.showPriceBar ? '' : 'none';
   }
 
   function render(settings) {
@@ -68,6 +71,7 @@
     els.showOnGallery.checked = settings.showOnGallery;
     els.buttonVisibility.value = settings.buttonVisibility;
     els.showPriceBar.checked = settings.showPriceBar;
+    els.autoFetchPrices.checked = settings.autoFetchPrices;
 
     for (const [portalId, checkbox] of portalCheckboxes.entries()) {
       checkbox.checked = settings.enabledPortals[portalId] !== false;
@@ -93,6 +97,7 @@
       showOnGallery: els.showOnGallery.checked,
       buttonVisibility: els.buttonVisibility.value,
       showPriceBar: els.showPriceBar.checked,
+      autoFetchPrices: els.autoFetchPrices.checked,
       enabledPortals
     });
   }
@@ -120,4 +125,5 @@
   els.showOnGallery.addEventListener('change', save);
   els.buttonVisibility.addEventListener('change', save);
   els.showPriceBar.addEventListener('change', save);
+  els.autoFetchPrices.addEventListener('change', save);
 })();

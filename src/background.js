@@ -2,18 +2,28 @@ importScripts('shared.js');
 
 const {
   DEFAULT_SETTINGS,
+  FALLBACK_PLN_RATES,
   VINTED_URL_PATTERNS,
   normalizeSettings,
+  normalizeQueryKey,
   buildLensUrl,
   buildPortalUrl,
-  isValidHttpUrl
+  isValidHttpUrl,
+  parsePriceText,
+  computePriceStats
 } = self.VintedLensShared;
 
 const CONTEXT_MENU_ID = 'vinted-lens-search-image';
 const SESSION_POPUP_KEY = 'vintedLensPopupMeta';
 const SESSION_TABS_KEY = 'vintedLensTrackedTabs';
+const SESSION_PRICE_CACHE_KEY = 'vintedPriceStatsCache';
+const SESSION_VINTED_TABS_KEY = 'vintedActiveVintedTabs';
+const LOCAL_RATES_KEY = 'vintedPlnExchangeRates';
+
 const CREATION_GRACE_MS = 550;
 const RETURN_CLOSE_DELAY_MS = 220;
+const PRICE_CACHE_TTL_MS = 15 * 60 * 1000;
+const RATES_CACHE_TTL_MS = 12 * 60 * 60 * 1000;
 
 let pendingAutoCloseTimer = null;
 
@@ -40,7 +50,7 @@ async function setPopupMeta(meta) {
       await chrome.storage.session.remove(SESSION_POPUP_KEY);
     }
   } catch {
-    // Ignore session storage errors on restricted environments
+    // Ignore session storage errors
   }
 }
 
@@ -57,7 +67,7 @@ async function setTrackedTabs(tabs) {
   try {
     await chrome.storage.session.set({ [SESSION_TABS_KEY]: tabs });
   } catch {
-    // Ignore session storage errors on restricted environments
+    // Ignore session storage errors
   }
 }
 
@@ -76,6 +86,329 @@ async function untrackLensTab(tabId) {
   }
 }
 
+async function registerVintedTab(tabId) {
+  if (typeof tabId !== 'number') {
+    return;
+  }
+  try {
+    const data = await chrome.storage.session.get(SESSION_VINTED_TABS_KEY);
+    const list = Array.isArray(data[SESSION_VINTED_TABS_KEY]) ? data[SESSION_VINTED_TABS_KEY] : [];
+    const next = list.filter((id) => id !== tabId).slice(-12);
+    next.push(tabId);
+    await chrome.storage.session.set({ [SESSION_VINTED_TABS_KEY]: next });
+  } catch {
+    // Ignore
+  }
+}
+
+async function unregisterVintedTab(tabId) {
+  try {
+    const data = await chrome.storage.session.get(SESSION_VINTED_TABS_KEY);
+    const list = Array.isArray(data[SESSION_VINTED_TABS_KEY]) ? data[SESSION_VINTED_TABS_KEY] : [];
+    const next = list.filter((id) => id !== tabId);
+    if (next.length !== list.length) {
+      await chrome.storage.session.set({ [SESSION_VINTED_TABS_KEY]: next });
+    }
+  } catch {
+    // Ignore
+  }
+}
+
+async function broadcastPriceUpdate(portalId, query, stats) {
+  try {
+    const data = await chrome.storage.session.get(SESSION_VINTED_TABS_KEY);
+    const list = Array.isArray(data[SESSION_VINTED_TABS_KEY]) ? data[SESSION_VINTED_TABS_KEY] : [];
+    for (const tabId of list) {
+      chrome.tabs.sendMessage(
+        tabId,
+        { type: 'PRICE_STATS_UPDATED', portalId, query, stats },
+        () => {
+          void chrome.runtime.lastError;
+        }
+      );
+    }
+  } catch {
+    // Ignore
+  }
+}
+
+async function getPlnRates() {
+  try {
+    const stored = await chrome.storage.local.get(LOCAL_RATES_KEY);
+    const cached = stored[LOCAL_RATES_KEY];
+    if (cached && cached.rates && Date.now() - (cached.updatedAt || 0) < RATES_CACHE_TTL_MS) {
+      return cached.rates;
+    }
+  } catch {
+    // Ignore cache read error
+  }
+
+  try {
+    const resp = await fetch('https://api.nbp.pl/api/exchangerates/tables/A/?format=json', {
+      cache: 'no-store'
+    });
+    if (resp.ok) {
+      const json = await resp.json();
+      const table = Array.isArray(json) && json[0] && Array.isArray(json[0].rates)
+        ? json[0].rates
+        : [];
+      const rates = Object.assign({}, FALLBACK_PLN_RATES);
+      for (const entry of table) {
+        if (entry && typeof entry.code === 'string' && typeof entry.mid === 'number') {
+          rates[entry.code.toUpperCase()] = entry.mid;
+        }
+      }
+      await chrome.storage.local.set({
+        [LOCAL_RATES_KEY]: { updatedAt: Date.now(), rates }
+      });
+      return rates;
+    }
+  } catch {
+    // Fall back to static rates
+  }
+
+  return Object.assign({}, FALLBACK_PLN_RATES);
+}
+
+function makeCacheKey(portalId, query) {
+  return `${portalId}::${normalizeQueryKey(query)}`;
+}
+
+async function getPriceCache() {
+  try {
+    const data = await chrome.storage.session.get(SESSION_PRICE_CACHE_KEY);
+    return data[SESSION_PRICE_CACHE_KEY] && typeof data[SESSION_PRICE_CACHE_KEY] === 'object'
+      ? data[SESSION_PRICE_CACHE_KEY]
+      : {};
+  } catch {
+    return {};
+  }
+}
+
+async function savePriceCacheEntry(portalId, query, stats) {
+  const key = makeCacheKey(portalId, query);
+  const cache = await getPriceCache();
+  const now = Date.now();
+
+  // Prune expired entries to keep session storage tiny
+  for (const [k, v] of Object.entries(cache)) {
+    if (!v || now - (v.updatedAt || 0) > PRICE_CACHE_TTL_MS) {
+      delete cache[k];
+    }
+  }
+
+  cache[key] = stats;
+  try {
+    await chrome.storage.session.set({ [SESSION_PRICE_CACHE_KEY]: cache });
+  } catch {
+    // Ignore storage quota issues
+  }
+}
+
+function decodeHtmlEntities(str) {
+  return str
+    .replace(/&nbsp;/gi, ' ')
+    .replace(/&#(\d+);/g, (_, num) => String.fromCharCode(Number(num)))
+    .replace(/&amp;/gi, '&')
+    .replace(/&lt;/gi, '<')
+    .replace(/&gt;/gi, '>')
+    .replace(/&quot;/gi, '"');
+}
+
+function stripTags(html) {
+  return decodeHtmlEntities(html.replace(/<[^>]+>/g, ' ')).replace(/\s+/g, ' ').trim();
+}
+
+function extractEbayPricesFromHtml(html) {
+  if (!html || typeof html !== 'string') {
+    return { blocked: false, prices: [] };
+  }
+
+  // Respect anti-bot / human-verification pages without bypassing
+  if (/Pardon Our Interruption|splashui\/challenge|captcha/i.test(html)) {
+    return { blocked: true, prices: [] };
+  }
+
+  // Narrow down to main results list and stop before "Results matching fewer words"
+  let scope = html;
+  const resultsStart = html.indexOf('srp-results');
+  if (resultsStart !== -1) {
+    scope = html.slice(resultsStart);
+  }
+  const fewerWordsIdx = scope.search(/Results matching fewer words|srp-river-answer--REWRITE_START/i);
+  if (fewerWordsIdx > 200) {
+    scope = scope.slice(0, fewerWordsIdx);
+  }
+
+  const prices = [];
+  const priceRegex =
+    /class="[^"]*\b(?:s-item__price|s-card__price)\b[^"]*"[^>]*>((?:<span[^>]*>[\s\S]*?<\/span>|[^<])*)<\/(?:span|div)>/gi;
+  let match;
+  let skippedFirstDummy = false;
+
+  while ((match = priceRegex.exec(scope)) !== null && prices.length < 30) {
+    const raw = stripTags(match[1]);
+    if (!raw) {
+      continue;
+    }
+    const parsed = parsePriceText(raw, 'USD');
+    if (!parsed) {
+      continue;
+    }
+
+    // eBay's first hidden template card ("Shop on eBay") is commonly $20.00
+    if (!skippedFirstDummy && parsed.currency === 'USD' && parsed.amount === 20) {
+      const lookbehind = scope.slice(Math.max(0, match.index - 800), match.index);
+      if (/Shop on eBay/i.test(lookbehind)) {
+        skippedFirstDummy = true;
+        continue;
+      }
+    }
+
+    prices.push(parsed);
+  }
+
+  return { blocked: false, prices };
+}
+
+async function convertParsedPricesToStats(parsedPrices) {
+  if (!Array.isArray(parsedPrices) || parsedPrices.length === 0) {
+    return null;
+  }
+  const rates = await getPlnRates();
+  const plnValues = [];
+
+  for (const item of parsedPrices) {
+    if (!item || typeof item.amount !== 'number') {
+      continue;
+    }
+    const rate = rates[item.currency] || rates.USD || FALLBACK_PLN_RATES.USD;
+    plnValues.push(item.amount * rate);
+  }
+
+  return computePriceStats(plnValues);
+}
+
+async function fetchEbayPortalStats(portalId, query, force = false) {
+  const key = makeCacheKey(portalId, query);
+  if (!force) {
+    const cache = await getPriceCache();
+    const cached = cache[key];
+    if (cached && Date.now() - (cached.updatedAt || 0) < PRICE_CACHE_TTL_MS) {
+      return cached;
+    }
+  }
+
+  const url = buildPortalUrl(portalId, query);
+  if (!url) {
+    return null;
+  }
+
+  try {
+    const resp = await fetch(url, {
+      method: 'GET',
+      credentials: 'omit',
+      headers: {
+        Accept: 'text/html,application/xhtml+xml'
+      }
+    });
+    if (!resp.ok) {
+      return { status: 'unavailable', updatedAt: Date.now() };
+    }
+
+    const html = await resp.text();
+    const extracted = extractEbayPricesFromHtml(html);
+    if (extracted.blocked) {
+      const entry = { status: 'blocked', updatedAt: Date.now() };
+      await savePriceCacheEntry(portalId, query, entry);
+      return entry;
+    }
+
+    const stats = await convertParsedPricesToStats(extracted.prices);
+    if (!stats) {
+      const entry = { status: 'empty', updatedAt: Date.now() };
+      await savePriceCacheEntry(portalId, query, entry);
+      return entry;
+    }
+
+    const result = Object.assign({ status: 'ok', source: 'background' }, stats);
+    await savePriceCacheEntry(portalId, query, result);
+    return result;
+  } catch {
+    return { status: 'unavailable', updatedAt: Date.now() };
+  }
+}
+
+async function handleFetchPriceEstimates(query, portalIds, force, senderTabId) {
+  await registerVintedTab(senderTabId);
+
+  const normalized = normalizeQueryKey(query);
+  if (!normalized || normalized.length < 2) {
+    return { ok: true, results: {} };
+  }
+
+  const settings = await getSettings();
+  const cache = await getPriceCache();
+  const now = Date.now();
+  const results = {};
+  const toFetch = [];
+
+  for (const portalId of portalIds || []) {
+    const cached = cache[makeCacheKey(portalId, normalized)];
+    if (!force && cached && now - (cached.updatedAt || 0) < PRICE_CACHE_TTL_MS) {
+      results[portalId] = cached;
+      continue;
+    }
+
+    const isEbay = portalId === 'ebaySold' || portalId === 'ebay';
+    if (isEbay && (force || settings.autoFetchPrices)) {
+      toFetch.push(portalId);
+    }
+  }
+
+  if (toFetch.length > 0) {
+    const fetchedEntries = await Promise.all(
+      toFetch.map(async (portalId) => [portalId, await fetchEbayPortalStats(portalId, query, force)])
+    );
+    for (const [portalId, stats] of fetchedEntries) {
+      if (stats) {
+        results[portalId] = stats;
+      }
+    }
+  }
+
+  return { ok: true, results };
+}
+
+async function handleReportPortalPrices(portalId, query, rawPriceEntries) {
+  const normalized = normalizeQueryKey(query);
+  if (!portalId || !normalized || !Array.isArray(rawPriceEntries)) {
+    return { ok: false };
+  }
+
+  const parsed = rawPriceEntries
+    .map((entry) => {
+      if (entry && typeof entry.amount === 'number' && typeof entry.currency === 'string') {
+        return entry;
+      }
+      if (typeof entry === 'string') {
+        return parsePriceText(entry, 'USD');
+      }
+      return null;
+    })
+    .filter(Boolean);
+
+  const stats = await convertParsedPricesToStats(parsed);
+  if (!stats) {
+    return { ok: true, stats: null };
+  }
+
+  const fullStats = Object.assign({ status: 'ok', source: 'live' }, stats);
+  await savePriceCacheEntry(portalId, query, fullStats);
+  await broadcastPriceUpdate(portalId, query, fullStats);
+  return { ok: true, stats: fullStats };
+}
+
 function cancelScheduledAutoClose() {
   if (pendingAutoCloseTimer !== null) {
     clearTimeout(pendingAutoCloseTimer);
@@ -91,7 +424,6 @@ async function closeLensTargetsOnReturn(reasonWindowId) {
 
   const now = Date.now();
 
-  // 1. Close popup window if it's open and past the creation grace period
   const popupMeta = await getPopupMeta();
   if (popupMeta && popupMeta.windowId !== reasonWindowId) {
     if (now - (popupMeta.openedAt || 0) >= CREATION_GRACE_MS) {
@@ -104,7 +436,6 @@ async function closeLensTargetsOnReturn(reasonWindowId) {
     }
   }
 
-  // 2. Close any tracked Lens tabs that the user has already viewed
   const trackedTabs = await getTrackedTabs();
   if (trackedTabs.length > 0) {
     const remaining = [];
@@ -209,7 +540,6 @@ chrome.tabs.onActivated.addListener(async (activeInfo) => {
     return;
   }
 
-  // If the user switched back to the originating Vinted tab, close visited Lens tabs
   const returnedToSourceTab = trackedTabs.some(
     (entry) => entry.wasVisited && entry.sourceTabId === activeInfo.tabId
   );
@@ -220,9 +550,10 @@ chrome.tabs.onActivated.addListener(async (activeInfo) => {
 
 chrome.tabs.onRemoved.addListener(async (removedTabId) => {
   await untrackLensTab(removedTabId);
+  await unregisterVintedTab(removedTabId);
 });
 
-async function tryReusePopupWindow(lensUrl, sourceWindowId) {
+async function tryReusePopupWindow(targetUrl, sourceWindowId) {
   const popupMeta = await getPopupMeta();
   if (!popupMeta) {
     return false;
@@ -241,7 +572,7 @@ async function tryReusePopupWindow(lensUrl, sourceWindowId) {
       sourceWindowId: typeof sourceWindowId === 'number' ? sourceWindowId : popupMeta.sourceWindowId,
       openedAt: Date.now()
     });
-    await chrome.tabs.update(firstTab.id, { url: lensUrl, active: true });
+    await chrome.tabs.update(firstTab.id, { url: targetUrl, active: true });
     await chrome.windows.update(popupMeta.windowId, { focused: true });
     return true;
   } catch {
@@ -250,9 +581,9 @@ async function tryReusePopupWindow(lensUrl, sourceWindowId) {
   }
 }
 
-async function openInPopupWindow(lensUrl, settings, sourceWindowId) {
+async function openInPopupWindow(targetUrl, settings, sourceWindowId) {
   if (settings.reusePopup) {
-    const reused = await tryReusePopupWindow(lensUrl, sourceWindowId);
+    const reused = await tryReusePopupWindow(targetUrl, sourceWindowId);
     if (reused) {
       return;
     }
@@ -286,7 +617,7 @@ async function openInPopupWindow(lensUrl, settings, sourceWindowId) {
   const top = Math.round(baseTop + 44);
 
   const created = await chrome.windows.create({
-    url: lensUrl,
+    url: targetUrl,
     type: 'popup',
     width: popupWidth,
     height: popupHeight,
@@ -312,6 +643,9 @@ async function openLookupUrl(targetUrl, options = {}) {
   }
 
   cancelScheduledAutoClose();
+  if (typeof options.tabId === 'number') {
+    await registerVintedTab(options.tabId);
+  }
 
   const settings = await getSettings();
   const mode = options.modeOverride || settings.openMode;
@@ -399,7 +733,6 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     })
       .then((result) => sendResponse(result))
       .catch((err) => sendResponse({ ok: false, error: String(err) }));
-
     return true;
   }
 
@@ -412,7 +745,25 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     })
       .then((result) => sendResponse(result))
       .catch((err) => sendResponse({ ok: false, error: String(err) }));
+    return true;
+  }
 
+  if (message.type === 'FETCH_PRICE_ESTIMATES') {
+    handleFetchPriceEstimates(
+      message.query,
+      message.portalIds,
+      Boolean(message.force),
+      sender && sender.tab ? sender.tab.id : undefined
+    )
+      .then((result) => sendResponse(result))
+      .catch((err) => sendResponse({ ok: false, error: String(err) }));
+    return true;
+  }
+
+  if (message.type === 'REPORT_PORTAL_PRICES') {
+    handleReportPortalPrices(message.portalId, message.query, message.prices)
+      .then((result) => sendResponse(result))
+      .catch((err) => sendResponse({ ok: false, error: String(err) }));
     return true;
   }
 

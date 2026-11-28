@@ -5,6 +5,7 @@
       label: 'eBay Sold',
       title: 'Sprawdź sprzedane oferty na eBay (realne ceny)',
       accent: 'ebay-sold',
+      supportsBackgroundFetch: true,
       buildUrl: (q) =>
         `https://www.ebay.com/sch/i.html?_nkw=${encodeURIComponent(q)}&LH_Sold=1&LH_Complete=1`
     }),
@@ -13,6 +14,7 @@
       label: 'eBay',
       title: 'Sprawdź aktywne oferty na eBay',
       accent: 'ebay',
+      supportsBackgroundFetch: true,
       buildUrl: (q) => `https://www.ebay.com/sch/i.html?_nkw=${encodeURIComponent(q)}`
     }),
     Object.freeze({
@@ -20,6 +22,7 @@
       label: 'Grailed',
       title: 'Sprawdź oferty na Grailed',
       accent: 'grailed',
+      supportsBackgroundFetch: false,
       buildUrl: (q) => `https://www.grailed.com/shop?query=${encodeURIComponent(q)}`
     }),
     Object.freeze({
@@ -27,6 +30,7 @@
       label: 'Depop',
       title: 'Sprawdź oferty na Depop',
       accent: 'depop',
+      supportsBackgroundFetch: false,
       buildUrl: (q) => `https://www.depop.com/search/?q=${encodeURIComponent(q)}`
     }),
     Object.freeze({
@@ -34,6 +38,7 @@
       label: 'Vestiaire',
       title: 'Sprawdź oferty na Vestiaire Collective',
       accent: 'vestiaire',
+      supportsBackgroundFetch: false,
       buildUrl: (q) => `https://www.vestiairecollective.com/search/?q=${encodeURIComponent(q)}`
     })
   ]);
@@ -54,8 +59,19 @@
     showOnFeed: true,
     showOnGallery: true,
     showPriceBar: true,
+    autoFetchPrices: true,
     enabledPortals: DEFAULT_ENABLED_PORTALS,
     buttonVisibility: 'subtle' // 'subtle' | 'hover'
+  });
+
+  const FALLBACK_PLN_RATES = Object.freeze({
+    PLN: 1,
+    USD: 4.0,
+    EUR: 4.3,
+    GBP: 5.05,
+    CAD: 2.9,
+    AUD: 2.6,
+    CHF: 4.5
   });
 
   const VINTED_URL_PATTERNS = Object.freeze([
@@ -100,6 +116,7 @@
     merged.showOnFeed = Boolean(merged.showOnFeed);
     merged.showOnGallery = Boolean(merged.showOnGallery);
     merged.showPriceBar = Boolean(merged.showPriceBar);
+    merged.autoFetchPrices = Boolean(merged.autoFetchPrices);
 
     const rawPortals = raw && typeof raw.enabledPortals === 'object' && raw.enabledPortals
       ? raw.enabledPortals
@@ -115,6 +132,12 @@
       merged.buttonVisibility = DEFAULT_SETTINGS.buttonVisibility;
     }
     return merged;
+  }
+
+  function normalizeQueryKey(query) {
+    return typeof query === 'string'
+      ? query.toLowerCase().replace(/\s+/g, ' ').trim()
+      : '';
   }
 
   function buildLensUrl(imageUrl) {
@@ -145,13 +168,139 @@
     }
   }
 
+  function detectCurrency(text) {
+    if (!text) {
+      return null;
+    }
+    const upper = text.toUpperCase();
+    if (/ZŁ|ZL\b|PLN\b/.test(upper)) return 'PLN';
+    if (/(CA|C)\s*\$|CAD\b/.test(upper)) return 'CAD';
+    if (/(AU|A)\s*\$|AUD\b/.test(upper)) return 'AUD';
+    if (/£|GBP\b/.test(upper)) return 'GBP';
+    if (/€|EUR\b/.test(upper)) return 'EUR';
+    if (/CHF\b/.test(upper)) return 'CHF';
+    if (/US\s*\$|\$|USD\b/.test(upper)) return 'USD';
+    return null;
+  }
+
+  function parseNumericAmount(numStr) {
+    if (!numStr) {
+      return null;
+    }
+    const cleaned = numStr.replace(/[\s\u00A0\u202F]/g, '');
+    const lastComma = cleaned.lastIndexOf(',');
+    const lastDot = cleaned.lastIndexOf('.');
+
+    let normalized = cleaned;
+    if (lastComma !== -1 && lastDot !== -1) {
+      if (lastComma > lastDot) {
+        // European: 1.234,56
+        normalized = cleaned.replace(/\./g, '').replace(',', '.');
+      } else {
+        // US: 1,234.56
+        normalized = cleaned.replace(/,/g, '');
+      }
+    } else if (lastComma !== -1) {
+      const afterComma = cleaned.length - lastComma - 1;
+      normalized = afterComma === 2 ? cleaned.replace(',', '.') : cleaned.replace(/,/g, '');
+    } else if (lastDot !== -1) {
+      const afterDot = cleaned.length - lastDot - 1;
+      if (afterDot === 3 && cleaned.split('.').length === 2 && cleaned.length >= 5) {
+        normalized = cleaned.replace(/\./g, '');
+      }
+    }
+
+    const value = parseFloat(normalized);
+    return Number.isFinite(value) && value > 1 && value < 250000 ? value : null;
+  }
+
+  function parsePriceText(rawText, defaultCurrency = 'USD') {
+    if (typeof rawText !== 'string') {
+      return null;
+    }
+    const compact = rawText.replace(/\s+/g, ' ').trim();
+    if (!compact || /shipping|dostawa|wysyłka|free/i.test(compact)) {
+      return null;
+    }
+
+    const currency = detectCurrency(compact) || defaultCurrency;
+    const matches = compact.match(/\d[\d\s\u00A0\u202F.,]*/g);
+    if (!matches || matches.length === 0) {
+      return null;
+    }
+
+    // If range (e.g. "$100.00 to $140.00"), take average of the two endpoints
+    const nums = matches
+      .slice(0, 2)
+      .map(parseNumericAmount)
+      .filter((n) => n !== null);
+
+    if (nums.length === 0) {
+      return null;
+    }
+    const amount = nums.length === 2 && /\bto\b|\-|–|do/i.test(compact)
+      ? (nums[0] + nums[1]) / 2
+      : nums[0];
+
+    return { amount, currency };
+  }
+
+  function computePriceStats(plnValues) {
+    const valid = (plnValues || [])
+      .filter((v) => typeof v === 'number' && Number.isFinite(v) && v >= 5 && v <= 250000)
+      .sort((a, b) => a - b);
+
+    if (valid.length === 0) {
+      return null;
+    }
+
+    // Trim extreme 10% tails when sample is large enough to avoid outlier skew
+    let working = valid;
+    if (valid.length >= 6) {
+      const trimCount = Math.max(1, Math.floor(valid.length * 0.1));
+      if (valid.length - trimCount * 2 >= 3) {
+        working = valid.slice(trimCount, valid.length - trimCount);
+      }
+    }
+
+    const sum = working.reduce((acc, v) => acc + v, 0);
+    const average = Math.round(sum / working.length);
+    const mid = Math.floor(working.length / 2);
+    const median = Math.round(
+      working.length % 2 === 0
+        ? (working[mid - 1] + working[mid]) / 2
+        : working[mid]
+    );
+
+    return {
+      average,
+      median,
+      min: Math.round(working[0]),
+      max: Math.round(working[working.length - 1]),
+      count: valid.length,
+      updatedAt: Date.now()
+    };
+  }
+
+  function formatPln(amount) {
+    if (typeof amount !== 'number' || !Number.isFinite(amount)) {
+      return '';
+    }
+    return `${Math.round(amount).toLocaleString('pl-PL')} zł`;
+  }
+
   root.VintedLensShared = Object.freeze({
     PRICE_PORTALS,
     DEFAULT_SETTINGS,
+    FALLBACK_PLN_RATES,
     VINTED_URL_PATTERNS,
     normalizeSettings,
+    normalizeQueryKey,
     buildLensUrl,
     buildPortalUrl,
-    isValidHttpUrl
+    isValidHttpUrl,
+    parsePriceText,
+    computePriceStats,
+    formatPln
   });
 })(typeof self !== 'undefined' ? self : window);
