@@ -18,8 +18,10 @@
   const BTN_ATTR = 'data-vinted-lens-btn';
   const HOST_ATTR = 'data-vinted-lens-host';
   const IMG_BOUND_ATTR = 'data-vinted-lens-bound';
+  const OWN_IMG_ATTR = 'data-vinted-lens-own';
   const PRICE_BAR_ATTR = 'data-vinted-lens-price-bar';
   const MIN_PHOTO_EDGE = 88;
+  const LOGO_ICON_URL = chrome.runtime.getURL('icons/icon48.png');
 
   const GENERIC_BRANDS = new Set([
     'bez marki',
@@ -301,7 +303,7 @@
     event.stopPropagation();
     event.stopImmediatePropagation();
 
-    const activeImg = img && img.isConnected ? img : host.querySelector('img');
+    const activeImg = img && img.isConnected ? img : host.querySelector(`img:not([${OWN_IMG_ATTR}="1"])`);
     const imageUrl = extractBestImageUrl(activeImg);
     if (!imageUrl) {
       return;
@@ -350,7 +352,7 @@
     btn.setAttribute(BTN_ATTR, '1');
     btn.setAttribute('aria-label', 'Szukaj w Google Lens');
     btn.title = 'Szukaj w Google Lens (Ctrl+klik: karta w tle, Shift+klik: nowa karta)';
-    btn.innerHTML = LENS_SVG;
+    btn.innerHTML = `<img class="vinted-lens-btn__logo" src="${LOGO_ICON_URL}" alt="" draggable="false" ${OWN_IMG_ATTR}="1" />`;
 
     const swallow = (e) => {
       e.preventDefault();
@@ -1262,7 +1264,7 @@
   function cleanupButtonsBySettings() {
     document.querySelectorAll(`[${BTN_ATTR}="1"]`).forEach((btn) => {
       const host = btn.parentElement;
-      const img = host ? host.querySelector('img') : null;
+      const img = host ? host.querySelector(`img:not([${OWN_IMG_ATTR}="1"])`) : null;
       if (!img || !isEligibleProductImage(img)) {
         btn.remove();
         if (host) {
