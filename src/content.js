@@ -7,9 +7,11 @@
   const {
     PRICE_PORTALS,
     DEFAULT_SETTINGS,
+    FALLBACK_PLN_RATES,
     normalizeSettings,
     normalizeQueryKey,
     isValidHttpUrl,
+    parsePriceText,
     formatPln
   } = window.VintedLensShared;
 
@@ -393,6 +395,110 @@
 
   function removePriceBar() {
     document.querySelectorAll(`[${PRICE_BAR_ATTR}="1"]`).forEach((bar) => bar.remove());
+    clearVintedPriceStyling();
+  }
+
+  function clearVintedPriceStyling() {
+    document
+      .querySelectorAll('.vinted-helper-price-base, .vinted-helper-price-fee, .vinted-helper-price--good, .vinted-helper-price--expensive')
+      .forEach((el) => {
+        el.classList.remove(
+          'vinted-helper-price-base',
+          'vinted-helper-price-fee',
+          'vinted-helper-price--good',
+          'vinted-helper-price--expensive'
+        );
+      });
+  }
+
+  function findVintedItemPriceElements() {
+    if (!isItemDetailPage()) {
+      return { baseEl: null, feeEl: null, totalPricePln: null };
+    }
+
+    const walletRe = /portfel|wallet|saldo|balance|kredyt/i;
+    const feeLabelRe = /opłat|protection|käuferschutz|acheteur|protección|protezione|incl\.|łącznie/i;
+    const purePriceRe = /^(?:[€£$]\s*\d[\d\s.,]*|\d[\d\s.,]*\s*(?:zł|pln|€|eur|£|gbp|\$|usd))$/i;
+
+    let baseEl = document.querySelector('[data-testid="item-price"]');
+    let feeEl = document.querySelector(
+      '[data-testid="item-price-with-buyer-protection"], [data-testid="item-sidebar-price-with-buyer-protection"]'
+    );
+
+    const searchRoot =
+      document.querySelector('[data-testid="item-sidebar-price-container"]') ||
+      (baseEl && baseEl.parentElement && baseEl.parentElement.parentElement) ||
+      document.querySelector('[data-testid="item-page-summary-plugin"]') ||
+      document.querySelector('main');
+
+    if (searchRoot) {
+      const candidates = Array.from(searchRoot.querySelectorAll('p, span, div, button, h2, h3'));
+      for (const el of candidates) {
+        if (el.closest(`[${PRICE_BAR_ATTR}="1"]`)) continue;
+        const text = cleanText(el.textContent || '');
+        if (!text || text.length > 70 || walletRe.test(text)) continue;
+
+        if (!baseEl && el.children.length <= 1 && purePriceRe.test(text)) {
+          baseEl = el;
+        }
+      }
+
+      // Find the innermost element for the "łącznie z opłatą Vinted" line (never wrapping baseEl)
+      for (const el of candidates) {
+        if (el.closest(`[${PRICE_BAR_ATTR}="1"]`)) continue;
+        if (baseEl && (el === baseEl || el.contains(baseEl))) continue;
+        const text = cleanText(el.textContent || '');
+        if (!text || text.length > 75 || walletRe.test(text)) continue;
+        if (!feeLabelRe.test(text) || !parsePriceText(text, 'PLN', true)) continue;
+
+        if (!feeEl || feeEl.contains(el)) {
+          feeEl = el;
+        }
+      }
+    }
+
+    // Extract numeric price in PLN (preferring total price with Vinted fee)
+    let parsed = null;
+    if (feeEl) {
+      parsed = parsePriceText(cleanText(feeEl.textContent || ''), 'PLN', true);
+    }
+    if (!parsed && baseEl) {
+      parsed = parsePriceText(cleanText(baseEl.textContent || ''), 'PLN', true);
+    }
+
+    let totalPricePln = null;
+    if (parsed && typeof parsed.amount === 'number') {
+      const rate = FALLBACK_PLN_RATES[parsed.currency] || 1;
+      totalPricePln = parsed.amount * rate;
+    }
+
+    return { baseEl, feeEl, totalPricePln };
+  }
+
+  function applyVintedPriceStyling(verdict) {
+    const { baseEl, feeEl } = findVintedItemPriceElements();
+    if (!baseEl && !feeEl) {
+      return;
+    }
+
+    const targets = [];
+    if (baseEl) {
+      baseEl.classList.add('vinted-helper-price-base');
+      targets.push(baseEl);
+    }
+    if (feeEl && feeEl !== baseEl) {
+      feeEl.classList.add('vinted-helper-price-fee');
+      targets.push(feeEl);
+    }
+
+    for (const el of targets) {
+      el.classList.remove('vinted-helper-price--good', 'vinted-helper-price--expensive');
+      if (verdict === 'good') {
+        el.classList.add('vinted-helper-price--good');
+      } else if (verdict === 'expensive') {
+        el.classList.add('vinted-helper-price--expensive');
+      }
+    }
   }
 
   function extractJsonLdProduct() {
@@ -771,14 +877,39 @@
     }
 
     if (validEntries.length > 0) {
-      const primary = validEntries[0];
-      const suffix = needsEbayLogin ? ' • eBay Sold wymaga zalogowania na ebay.com' : '';
+      const combinedAvg = Math.round(
+        validEntries.reduce((sum, entry) => sum + entry.stats.average, 0) / validEntries.length
+      );
+      const sourceNames = validEntries.map((entry) => entry.portal.label).join(', ');
+      const portalCountLabel = validEntries.length === 1 ? '1 portalu' : `${validEntries.length} portali`;
+
+      const { totalPricePln } = findVintedItemPriceElements();
+      let verdict = null;
+      let verdictHtml = '';
+
+      if (typeof totalPricePln === 'number' && combinedAvg > 0) {
+        const diffPct = Math.round(((totalPricePln - combinedAvg) / combinedAvg) * 100);
+        if (totalPricePln <= combinedAvg) {
+          verdict = 'good';
+          const pctText = diffPct < 0 ? ` (${diffPct}%)` : '';
+          verdictHtml = `<span class="vinted-price-verdict vinted-price-verdict--good">Dobra oferta${pctText}</span>`;
+        } else {
+          verdict = 'expensive';
+          verdictHtml = `<span class="vinted-price-verdict vinted-price-verdict--expensive">Za drogie (+${diffPct}%)</span>`;
+        }
+      }
+
+      applyVintedPriceStyling(verdict);
+
       summaryEl.classList.remove('is-empty');
-      summaryEl.textContent =
-        `${primary.portal.label}: śr. ~${formatPln(primary.stats.average)} ` +
-        `(mediana ${formatPln(primary.stats.median)}, zakres ${formatPln(primary.stats.min)}–${formatPln(primary.stats.max)}, ${primary.stats.count} ofert)${suffix}`;
+      summaryEl.innerHTML =
+        `<span class="vinted-price-bar__summary-text">` +
+        `Śr. z ${portalCountLabel} (${sourceNames}): <strong>~${formatPln(combinedAvg)}</strong>` +
+        `</span>${verdictHtml}`;
       return;
     }
+
+    applyVintedPriceStyling(null);
 
     if (needsEbayLogin) {
       summaryEl.classList.remove('is-empty');
@@ -959,15 +1090,19 @@
         if (existing.dataset.autoIdentifyStarted !== '1') {
           startAutoLensIdentify(existing);
         }
+        applyPriceBadgesToBar(existing, inputEl ? inputEl.value : '');
         return;
       }
       existing.remove();
+      clearVintedPriceStyling();
     }
 
     const anchor = findPriceBarAnchor();
     if (!anchor) {
       return;
     }
+
+    applyVintedPriceStyling(null);
 
     const bar = document.createElement('section');
     bar.className = 'vinted-price-bar';
@@ -987,8 +1122,6 @@
         </span>
         <div class="vinted-price-bar__actions">
           <span class="vinted-price-bar__status is-hidden"></span>
-          <button type="button" class="vinted-price-bar__calc" title="Przelicz średnie ceny w PLN dla wpisanej nazwy">Policz</button>
-          <button type="button" class="vinted-price-bar__reset" title="Wpisz tytuł z ogłoszenia Vinted">↺</button>
         </div>
       </div>
       <div class="vinted-price-bar__input-wrap">
@@ -1014,8 +1147,6 @@
 
     const inputEl = bar.querySelector('.vinted-price-bar__input');
     const clearBtn = bar.querySelector('.vinted-price-bar__clear');
-    const resetBtn = bar.querySelector('.vinted-price-bar__reset');
-    const calcBtn = bar.querySelector('.vinted-price-bar__calc');
     const statusChip = bar.querySelector('.vinted-price-bar__status');
     const dropdownBtn = bar.querySelector('.vinted-price-bar__dropdown-btn');
     const dropdownMenu = bar.querySelector('.vinted-price-bar__dropdown-menu');
@@ -1073,28 +1204,6 @@
       if (statusChip) statusChip.classList.add('is-hidden');
       applyPriceBadgesToBar(bar, '');
       inputEl.focus();
-    });
-
-    resetBtn.addEventListener('click', (e) => {
-      e.preventDefault();
-      e.stopPropagation();
-      const fresh = extractItemQuery() || bar.dataset.detectedQuery || '';
-      inputEl.value = fresh;
-      inputEl.dataset.userEdited = '1';
-      closeDropdown();
-      if (statusChip) statusChip.classList.add('is-hidden');
-      requestPriceEstimates(bar, fresh, false);
-      inputEl.focus();
-    });
-
-    calcBtn.addEventListener('click', (e) => {
-      e.preventDefault();
-      e.stopPropagation();
-      const q = cleanText(inputEl.value) || extractItemQuery();
-      if (!inputEl.value && q) {
-        inputEl.value = q;
-      }
-      requestPriceEstimates(bar, q, true);
     });
 
     renderPriceBarPortals(pillsWrap, inputEl, activePortals);

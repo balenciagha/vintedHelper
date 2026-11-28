@@ -133,52 +133,6 @@ html.vinted-lens--disabled .vinted-price-bar {
   gap: 5px;
 }
 
-.vinted-price-bar__calc {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  height: 24px;
-  padding: 0 8px;
-  border: 1px solid #b6d6d9;
-  border-radius: 6px;
-  background: #e6f4f5;
-  color: #006670;
-  font-size: 11.5px;
-  font-weight: 600;
-  line-height: 1;
-  cursor: pointer;
-  transition: background-color 0.14s ease, border-color 0.14s ease, color 0.14s ease;
-}
-
-.vinted-price-bar__calc:hover {
-  background: #007782;
-  border-color: #007782;
-  color: #ffffff;
-}
-
-.vinted-price-bar__reset {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 24px;
-  height: 24px;
-  padding: 0;
-  border: 1px solid #d5dfe4;
-  border-radius: 6px;
-  background: #ffffff;
-  color: #4d5a63;
-  font-size: 13px;
-  line-height: 1;
-  cursor: pointer;
-  transition: background-color 0.14s ease, color 0.14s ease, border-color 0.14s ease;
-}
-
-.vinted-price-bar__reset:hover {
-  background: #e6f4f5;
-  border-color: #007782;
-  color: #007782;
-}
-
 .vinted-price-bar__status {
   display: inline-flex;
   align-items: center;
@@ -395,6 +349,11 @@ html.vinted-lens--disabled .vinted-price-bar {
 }
 
 .vinted-price-bar__summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px;
   margin-top: 8px;
   padding-top: 7px;
   border-top: 1px dashed #dce4e8;
@@ -405,6 +364,53 @@ html.vinted-lens--disabled .vinted-price-bar {
 
 .vinted-price-bar__summary.is-empty {
   display: none;
+}
+
+.vinted-price-verdict {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.vinted-price-verdict--good {
+  background: #e6f6ee;
+  color: #137a43;
+}
+
+.vinted-price-verdict--expensive {
+  background: #fdeceb;
+  color: #c92a2a;
+}
+
+/* Enlarged Vinted item prices + deal color indicator */
+.vinted-helper-price-base,
+.vinted-helper-price-base *:not(svg):not(path) {
+  font-size: 19px !important;
+  font-weight: 700 !important;
+  line-height: 1.25 !important;
+  transition: color 0.18s ease;
+}
+
+.vinted-helper-price-fee,
+.vinted-helper-price-fee *:not(svg):not(path) {
+  font-size: 21px !important;
+  font-weight: 800 !important;
+  line-height: 1.28 !important;
+  transition: color 0.18s ease;
+}
+
+.vinted-helper-price--good,
+.vinted-helper-price--good *:not(svg):not(path) {
+  color: #138a4b !important;
+}
+
+.vinted-helper-price--expensive,
+.vinted-helper-price--expensive *:not(svg):not(path) {
+  color: #d92d20 !important;
 }
 
 .vinted-price-pill:hover {
@@ -488,30 +494,6 @@ html.vinted-lens--dark-mode .vinted-price-bar__title {
   color: #46c8d3;
 }
 
-html.vinted-lens--dark-mode .vinted-price-bar__calc {
-  background: #14363a;
-  border-color: #1f5c63;
-  color: #7ee7ef;
-}
-
-html.vinted-lens--dark-mode .vinted-price-bar__calc:hover {
-  background: #007782;
-  border-color: #007782;
-  color: #ffffff;
-}
-
-html.vinted-lens--dark-mode .vinted-price-bar__reset {
-  background: #232b31;
-  border-color: #36424c;
-  color: #c5d1d9;
-}
-
-html.vinted-lens--dark-mode .vinted-price-bar__reset:hover {
-  background: #14363a;
-  border-color: #46c8d3;
-  color: #7ee7ef;
-}
-
 html.vinted-lens--dark-mode .vinted-price-bar__input {
   background: #12171b !important;
   border-color: #35414b !important;
@@ -576,6 +558,16 @@ html.vinted-lens--dark-mode .vinted-price-bar__dropdown-item-check {
 html.vinted-lens--dark-mode .vinted-price-bar__summary {
   border-top-color: #2f3a43;
   color: #b4c2cc;
+}
+
+html.vinted-lens--dark-mode .vinted-price-verdict--good {
+  background: #143524;
+  color: #6ee7a8;
+}
+
+html.vinted-lens--dark-mode .vinted-price-verdict--expensive {
+  background: #3d1c1b;
+  color: #fca5a5;
 }
 
 html.vinted-lens--dark-mode .vinted-price-pill__price {
