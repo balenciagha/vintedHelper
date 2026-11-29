@@ -935,7 +935,15 @@
     return null;
   }
 
-  function findVintedHeaderFileInput() {
+  function findVintedNativePhotoTrigger() {
+    const btn =
+      document.querySelector('[data-testid="search-by-image-button"]') ||
+      document.querySelector(
+        'header button[title*="Image search" i], header button[title*="obraz" i], header button[title*="zdjęci" i]'
+      );
+    if (btn) {
+      return btn;
+    }
     const headerScope = document.querySelector('header, [role="banner"]');
     if (!headerScope) {
       return null;
@@ -983,7 +991,7 @@
           imageUrl: photoUrl,
           itemPath: (bar && bar.dataset.itemPath) || location.pathname,
           currentItemId: getCurrentVintedItemId(),
-          hasNativePhotoInput: isPhotoPortal ? Boolean(findVintedHeaderFileInput()) : false,
+          hasNativePhotoInput: isPhotoPortal ? Boolean(findVintedNativePhotoTrigger()) : false,
           vintedOrigin: location.origin,
           modeOverride
         },
@@ -1542,22 +1550,26 @@
   }
 
   function isVintedPhotoNativeTriggerPage() {
-    if (!/^\/catalog/i.test(location.pathname)) {
-      return false;
-    }
     const params = new URLSearchParams(location.search);
     return params.get('vh_photo') === '1';
   }
 
-  function dataUrlToFile(dataUrl, filename, mimeType) {
-    const parts = dataUrl.split(',');
-    const byteString = atob(parts[1] || '');
-    const buffer = new Uint8Array(byteString.length);
-    for (let i = 0; i < byteString.length; i++) {
-      buffer[i] = byteString.charCodeAt(i);
+  function isVintedAuthRedirectPage() {
+    return /^\/member\/(?:register|login|signup)/i.test(location.pathname);
+  }
+
+  function findPhotoResultsModalRoot() {
+    const dialogs = document.querySelectorAll('[role="dialog"], [aria-modal="true"]');
+    for (const dlg of dialogs) {
+      if (
+        dlg.querySelector(
+          '[data-testid*="product-item" i], [data-testid*="grid-item" i], .feed-grid__item, a[href*="/items/"]'
+        )
+      ) {
+        return dlg;
+      }
     }
-    const type = mimeType || 'image/jpeg';
-    return new File([buffer], filename, { type });
+    return null;
   }
 
   function triggerNativePhotoFallbackToLens() {
@@ -1585,40 +1597,24 @@
         }
         activeNativePhotoSession = session;
 
-        const fileInput = findVintedHeaderFileInput();
-        if (!fileInput) {
-          triggerNativePhotoFallbackToLens();
-          return;
-        }
+        chrome.runtime.sendMessage({ type: 'RUN_VINTED_NATIVE_PHOTO_UPLOAD' }, (uploadResp) => {
+          void chrome.runtime.lastError;
+          if (!uploadResp || !uploadResp.ok) {
+            triggerNativePhotoFallbackToLens();
+            return;
+          }
 
-        chrome.runtime.sendMessage(
-          { type: 'FETCH_IMAGE_DATA_URL', imageUrl: session.photoUrl },
-          (imgResp) => {
-            void chrome.runtime.lastError;
-            if (!imgResp || !imgResp.ok || !imgResp.dataUrl) {
+          const startHref = location.href;
+          setTimeout(() => {
+            if (isVintedAuthRedirectPage()) {
               triggerNativePhotoFallbackToLens();
               return;
             }
-            try {
-              const ext = (imgResp.mimeType || '').includes('png') ? 'png' : 'jpg';
-              const file = dataUrlToFile(imgResp.dataUrl, `vinted-item.${ext}`, imgResp.mimeType);
-              const dt = new DataTransfer();
-              dt.items.add(file);
-              fileInput.files = dt.files;
-              fileInput.dispatchEvent(new Event('input', { bubbles: true }));
-              fileInput.dispatchEvent(new Event('change', { bubbles: true }));
-
-              const startHref = location.href;
-              setTimeout(() => {
-                if (location.href === startHref) {
-                  triggerNativePhotoFallbackToLens();
-                }
-              }, 2600);
-            } catch {
+            if (location.href === startHref && !findPhotoResultsModalRoot()) {
               triggerNativePhotoFallbackToLens();
             }
-          }
-        );
+          }, 6500);
+        });
       });
     } catch {
       triggerNativePhotoFallbackToLens();
@@ -1683,8 +1679,8 @@
     if (
       !activeNativePhotoSession &&
       !catalogPhotoSessionChecked &&
-      /^\/catalog/i.test(location.pathname) &&
-      !isVintedPhotoNativeTriggerPage()
+      !isVintedPhotoNativeTriggerPage() &&
+      !isItemDetailPage()
     ) {
       catalogPhotoSessionChecked = true;
       try {
@@ -1692,6 +1688,10 @@
           void chrome.runtime.lastError;
           if (resp && resp.ok && resp.session && resp.session.mode === 'vintedPhotoNative') {
             activeNativePhotoSession = resp.session;
+            if (isVintedAuthRedirectPage()) {
+              triggerNativePhotoFallbackToLens();
+              return;
+            }
             scheduleScan();
           }
         });
@@ -1700,11 +1700,25 @@
       }
     }
 
+    if (
+      activeNativePhotoSession &&
+      activeNativePhotoSession.mode === 'vintedPhotoNative' &&
+      isVintedAuthRedirectPage()
+    ) {
+      triggerNativePhotoFallbackToLens();
+      return;
+    }
+
     const isTextComp = isVintedCompCatalogPage();
+    const modalResultsRoot =
+      activeNativePhotoSession && activeNativePhotoSession.mode === 'vintedPhotoNative'
+        ? findPhotoResultsModalRoot()
+        : null;
     const isPhotoComp =
       Boolean(activeNativePhotoSession && activeNativePhotoSession.mode === 'vintedPhotoNative') &&
-      !isVintedPhotoNativeTriggerPage() &&
-      /^\/catalog/i.test(location.pathname);
+      !isItemDetailPage() &&
+      !isVintedAuthRedirectPage() &&
+      (!isVintedPhotoNativeTriggerPage() || Boolean(modalResultsRoot));
 
     if (!isTextComp && !isPhotoComp) {
       const existing = document.getElementById(VINTED_CATALOG_BANNER_ID);
@@ -1722,7 +1736,8 @@
     }
 
     const excludeItemId = isPhotoComp ? activeNativePhotoSession.currentItemId || '' : '';
-    const cards = document.querySelectorAll(
+    const cardsScope = modalResultsRoot || document;
+    const cards = cardsScope.querySelectorAll(
       '[data-testid*="product-item" i], [data-testid*="grid-item" i], .feed-grid__item, [class*="new-item-box"]'
     );
     const prices = [];

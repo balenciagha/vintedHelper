@@ -954,7 +954,7 @@ chrome.tabs.onRemoved.addListener(async (removedTabId) => {
   await removePhotoSearchSession(removedTabId);
 });
 
-async function tryReusePopupWindow(targetUrl, sourceWindowId) {
+async function tryReusePopupWindow(targetUrl, sourceWindowId, minPopupWidth = 0) {
   const popupMeta = await getPopupMeta();
   if (!popupMeta) {
     return false;
@@ -973,8 +973,15 @@ async function tryReusePopupWindow(targetUrl, sourceWindowId) {
       sourceWindowId: typeof sourceWindowId === 'number' ? sourceWindowId : popupMeta.sourceWindowId,
       openedAt: Date.now()
     });
+    const updateOpts = { focused: true };
+    if (minPopupWidth > 0 && typeof win.width === 'number' && win.width < minPopupWidth) {
+      updateOpts.width = minPopupWidth;
+      if (typeof win.left === 'number') {
+        updateOpts.left = Math.max(0, Math.round(win.left - (minPopupWidth - win.width)));
+      }
+    }
+    await chrome.windows.update(popupMeta.windowId, updateOpts);
     await chrome.tabs.update(firstTab.id, { url: targetUrl, active: true });
-    await chrome.windows.update(popupMeta.windowId, { focused: true });
     return firstTab.id;
   } catch {
     await setPopupMeta(null);
@@ -982,9 +989,9 @@ async function tryReusePopupWindow(targetUrl, sourceWindowId) {
   }
 }
 
-async function openInPopupWindow(targetUrl, settings, sourceWindowId) {
+async function openInPopupWindow(targetUrl, settings, sourceWindowId, minPopupWidth = 0) {
   if (settings.reusePopup) {
-    const reusedTabId = await tryReusePopupWindow(targetUrl, sourceWindowId);
+    const reusedTabId = await tryReusePopupWindow(targetUrl, sourceWindowId, minPopupWidth);
     if (typeof reusedTabId === 'number') {
       return reusedTabId;
     }
@@ -1007,11 +1014,15 @@ async function openInPopupWindow(targetUrl, settings, sourceWindowId) {
     }
   }
 
-  const popupWidth = settings.popupWidth || DEFAULT_SETTINGS.popupWidth;
   const baseWidth = anchorWindow && typeof anchorWindow.width === 'number' ? anchorWindow.width : 1280;
   const baseHeight = anchorWindow && typeof anchorWindow.height === 'number' ? anchorWindow.height : 840;
   const baseLeft = anchorWindow && typeof anchorWindow.left === 'number' ? anchorWindow.left : 0;
   const baseTop = anchorWindow && typeof anchorWindow.top === 'number' ? anchorWindow.top : 0;
+
+  let popupWidth = settings.popupWidth || DEFAULT_SETTINGS.popupWidth;
+  if (minPopupWidth > 0) {
+    popupWidth = Math.min(Math.max(popupWidth, minPopupWidth), Math.max(560, baseWidth - 40));
+  }
 
   const popupHeight = Math.max(600, Math.min(baseHeight - 56, 980));
   const left = Math.round(Math.max(baseLeft + 16, baseLeft + baseWidth - popupWidth - 16));
@@ -1057,7 +1068,12 @@ async function openLookupUrl(targetUrl, options = {}) {
 
   try {
     if (mode === 'popup') {
-      openedTabId = await openInPopupWindow(targetUrl, settings, options.windowId);
+      openedTabId = await openInPopupWindow(
+        targetUrl,
+        settings,
+        options.windowId,
+        options.minPopupWidth || 0
+      );
     } else if (mode === 'tab-background') {
       const createdTab = await chrome.tabs.create({
         url: targetUrl,
@@ -1125,14 +1141,19 @@ async function openVintedPhotoSearch(imageUrl, options = {}) {
   const domainInfo = getVintedDomainInfo(options.vintedOrigin);
   const useNative = Boolean(options.hasNativePhotoInput);
   const targetUrl = useNative
-    ? `${domainInfo.origin}/catalog?vh_photo=1`
+    ? `${domainInfo.origin}/?vh_photo=1`
     : buildVintedPhotoLensUrl(imageUrl, domainInfo.origin);
 
   if (!targetUrl) {
     return { ok: false, error: 'Nie udało się zbudować adresu wyszukiwania.' };
   }
 
-  const result = await openLookupUrl(targetUrl, options);
+  // Vinted mounts button[data-testid="search-by-image-button"] only at desktop breakpoint width
+  const lookupOpts = Object.assign({}, options, {
+    minPopupWidth: useNative ? 1040 : 0
+  });
+
+  const result = await openLookupUrl(targetUrl, lookupOpts);
   if (result.ok && typeof result.openedTabId === 'number') {
     await removeLensIdentifySession(result.openedTabId);
     await registerPhotoSearchSession(result.openedTabId, {
@@ -1149,6 +1170,206 @@ async function openVintedPhotoSearch(imageUrl, options = {}) {
     }
   }
   return result;
+}
+
+function runMainWorldVintedPhotoUpload(dataUrl, mimeType) {
+  if (window.__vhNativePhotoUploadRan) {
+    return { ok: true, alreadyRan: true };
+  }
+  window.__vhNativePhotoUploadRan = true;
+
+  try {
+    const parts = dataUrl.split(',');
+    const byteString = atob(parts[1] || '');
+    const bytes = new Uint8Array(byteString.length);
+    for (let i = 0; i < byteString.length; i++) {
+      bytes[i] = byteString.charCodeAt(i);
+    }
+    const type = mimeType || 'image/jpeg';
+    const ext = type.includes('png') ? 'png' : type.includes('webp') ? 'webp' : 'jpg';
+    const file = new File([bytes], `vinted-item.${ext}`, { type, lastModified: Date.now() });
+
+    let done = false;
+    let triggerClicked = false;
+    let observer = null;
+    let pollTimer = null;
+    let cleanupTimer = null;
+
+    const origInputClick = HTMLInputElement.prototype.click;
+    const origShowOpenFilePicker =
+      typeof window.showOpenFilePicker === 'function' ? window.showOpenFilePicker : null;
+
+    function cleanup() {
+      if (HTMLInputElement.prototype.click === hookedInputClick) {
+        HTMLInputElement.prototype.click = origInputClick;
+      }
+      if (origShowOpenFilePicker && window.showOpenFilePicker === hookedShowOpenFilePicker) {
+        window.showOpenFilePicker = origShowOpenFilePicker;
+      }
+      if (observer) {
+        observer.disconnect();
+        observer = null;
+      }
+      if (pollTimer) {
+        clearInterval(pollTimer);
+        pollTimer = null;
+      }
+      if (cleanupTimer) {
+        clearTimeout(cleanupTimer);
+        cleanupTimer = null;
+      }
+    }
+
+    function applyFileToInput(input) {
+      if (!input || done) {
+        return;
+      }
+      done = true;
+
+      const dt = new DataTransfer();
+      dt.items.add(file);
+
+      const filesDesc = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'files');
+      if (filesDesc && typeof filesDesc.set === 'function') {
+        filesDesc.set.call(input, dt.files);
+      } else {
+        input.files = dt.files;
+      }
+
+      let tempAttached = false;
+      if (!input.isConnected && document.body) {
+        input.style.position = 'fixed';
+        input.style.left = '-9999px';
+        input.style.opacity = '0';
+        input.style.pointerEvents = 'none';
+        document.body.appendChild(input);
+        tempAttached = true;
+      }
+
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+      input.dispatchEvent(new Event('change', { bubbles: true }));
+
+      if (tempAttached) {
+        setTimeout(() => {
+          if (input.parentElement) {
+            input.remove();
+          }
+        }, 250);
+      }
+
+      cleanup();
+    }
+
+    function hookedInputClick() {
+      if (!done && this && this.type === 'file') {
+        applyFileToInput(this);
+        return;
+      }
+      return origInputClick.apply(this, arguments);
+    }
+
+    async function hookedShowOpenFilePicker() {
+      if (!done) {
+        done = true;
+        cleanup();
+        return [
+          {
+            kind: 'file',
+            name: file.name,
+            getFile: async () => file
+          }
+        ];
+      }
+      return origShowOpenFilePicker.apply(this, arguments);
+    }
+
+    HTMLInputElement.prototype.click = hookedInputClick;
+    if (origShowOpenFilePicker) {
+      window.showOpenFilePicker = hookedShowOpenFilePicker;
+    }
+
+    function findImageFileInput() {
+      const inputs = Array.from(document.querySelectorAll('input[type="file"]'));
+      for (const inp of inputs) {
+        const accept = (inp.getAttribute('accept') || '').toLowerCase();
+        if (!accept || accept.includes('image') || accept.includes('jpg') || accept.includes('png')) {
+          return inp;
+        }
+      }
+      return null;
+    }
+
+    function findImageSearchButton() {
+      return (
+        document.querySelector('[data-testid="search-by-image-button"]') ||
+        document.querySelector(
+          'header button[title*="Image search" i], header button[title*="obraz" i], header button[title*="zdjęci" i]'
+        )
+      );
+    }
+
+    observer = new MutationObserver(() => {
+      if (done) return;
+      const inp = findImageFileInput();
+      if (inp) {
+        setTimeout(() => applyFileToInput(inp), 60);
+      }
+    });
+    observer.observe(document.documentElement, { childList: true, subtree: true });
+
+    function attemptTrigger() {
+      if (done) {
+        cleanup();
+        return;
+      }
+      const existingInput = findImageFileInput();
+      if (existingInput) {
+        applyFileToInput(existingInput);
+        return;
+      }
+      if (!triggerClicked) {
+        const btn = findImageSearchButton();
+        if (btn) {
+          triggerClicked = true;
+          btn.click();
+        }
+      }
+    }
+
+    attemptTrigger();
+    pollTimer = setInterval(attemptTrigger, 120);
+    cleanupTimer = setTimeout(cleanup, 5500);
+
+    return { ok: true };
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : String(err) };
+  }
+}
+
+async function handleRunVintedNativePhotoUpload(tabId) {
+  if (typeof tabId !== 'number') {
+    return { ok: false };
+  }
+  const session = await getPhotoSearchSession(tabId);
+  if (!session || session.mode !== 'vintedPhotoNative' || !session.photoUrl) {
+    return { ok: false };
+  }
+  const imgResp = await fetchImageAsDataUrl(session.photoUrl);
+  if (!imgResp || !imgResp.ok || !imgResp.dataUrl) {
+    return { ok: false, error: (imgResp && imgResp.error) || 'Nie udało się pobrać zdjęcia.' };
+  }
+  try {
+    const results = await chrome.scripting.executeScript({
+      target: { tabId },
+      world: 'MAIN',
+      func: runMainWorldVintedPhotoUpload,
+      args: [imgResp.dataUrl, imgResp.mimeType || 'image/jpeg']
+    });
+    const first = Array.isArray(results) && results[0] ? results[0].result : null;
+    return first && first.ok ? { ok: true } : { ok: false };
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : String(err) };
+  }
 }
 
 async function handleFallbackVintedPhotoToLens(tabId) {
@@ -1278,6 +1499,13 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
 
   if (message.type === 'FETCH_IMAGE_DATA_URL') {
     fetchImageAsDataUrl(message.imageUrl)
+      .then((result) => sendResponse(result))
+      .catch((err) => sendResponse({ ok: false, error: String(err) }));
+    return true;
+  }
+
+  if (message.type === 'RUN_VINTED_NATIVE_PHOTO_UPLOAD') {
+    handleRunVintedNativePhotoUpload(sender && sender.tab ? sender.tab.id : undefined)
       .then((result) => sendResponse(result))
       .catch((err) => sendResponse({ ok: false, error: String(err) }));
     return true;
