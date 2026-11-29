@@ -5,84 +5,84 @@
 <h1 align="center">Vinted Helper</h1>
 
 <p align="center">
-  Rozszerzenie do <strong>Brave / Chrome / Edge (Manifest V3)</strong> usprawniające przeglądanie, wycenianie i wystawianie ogłoszeń na <strong>Vinted</strong>.
+  A <strong>Brave / Chrome / Edge (Manifest V3)</strong> browser extension for faster item lookup, live market price comparison, one-click relisting, and Dark Mode on <strong>Vinted</strong>.
 </p>
 
 ---
 
-## Funkcje
+## Features
 
-### 1. Google Lens na zdjęciach + auto-rozpoznawanie nazwy
-- Subtelny, przezroczysty przycisk **`H`** w rogu zdjęć w katalogu, galerii i na powiększeniu (bez zasłaniania strzałek przełączania ani krzyżyka `×`) oraz skrót pod prawym przyciskiem myszy (**PPM → Szukaj w Google Lens**).
-- Automatyczne rozpoznawanie angielskiej nazwy przedmiotu po wejściu na stronę ogłoszenia (`/items/...`) w cichej karcie w tle — z uwzględnieniem **prawdziwej marki z Vinted**, dzięki czemu Lens nie myli marek (np. `MISBHV` z `Gucci`).
-- Rozwijana lista propozycji nazw (z oryginalnym tytułem z Vinted jako zapasową opcją) oraz przycisk `↻ Spróbuj ponownie` w razie niepowodzenia.
+### 1. Google Lens Lookup + Brand-Aware Auto-Identification
+- Subtle frosted-glass **`H`** button in the corner of feed, gallery, and lightbox photos (positioned so it never blocks carousel arrows or the lightbox close `×` button), plus a right-click context menu shortcut (**Search with Google Lens**).
+- Automatically identifies the English product name in a quiet background tab when you open a Vinted listing (`/items/...`), using the **actual brand from Vinted** as context and penalizing/replacing conflicting brands (e.g. preventing `MISBHV` from being misidentified as `Gucci`).
+- Read-only dropdown selector with top name suggestions (plus the original Vinted listing title as a fallback) and a `↻ Retry` button if detection fails.
 
-### 2. Porównywarka cen rynkowych w PLN (6 portali)
-- Pasek porównywarki wbudowany w stronę ogłoszenia Vinted z portalami:
-  - **Vinted** (podobne aktywne oferty z Twojej domeny Vinted),
-  - **eBay Sold** (realne ceny sprzedanych przedmiotów),
-  - **eBay**, **Grailed**, **Depop**, **Vestiaire Collective**.
-- Automatyczne przeliczanie walut (`USD`, `EUR`, `GBP`, `CHF`, `CAD`, `AUD`) na **PLN** według aktualnych kursów **NBP API**.
-- Automatyczne liczenie średniej w tle dla **Vinted**, **eBay** i **eBay Sold** oraz pływająca karta podsumowania (*Średnia rynkowa* + *Zakres cen*) po otwarciu dowolnego portalu.
-- Powiększenie ceny na stronie oferty Vinted i oznaczenie kolorem (**zielony** = poniżej/równo ze średnią, **czerwony** = powyżej średniej) wraz z procentową różnicą (np. `-25%` / `+40%`).
+### 2. Multi-Portal Price Comparison in PLN (6 Portals)
+- Fixed-height, zero-layout-shift price comparison bar injected on Vinted item pages covering:
+  - **Vinted** (similar active listings on your current Vinted domain),
+  - **eBay Sold** (actual sold prices),
+  - **eBay**, **Grailed**, **Depop**, and **Vestiaire Collective**.
+- Automatic currency conversion (`USD`, `EUR`, `GBP`, `CHF`, `CAD`, `AUD`) to **PLN** using live **NBP API** exchange rates.
+- Automatic background averages for **Vinted**, **eBay**, and **eBay Sold**, plus a floating summary card (*Market Average* + *Price Range*) whenever you open any portal.
+- Enlarges the Vinted item price and highlights it in **green** (at or below the combined market average) or **red** (above average) alongside a compact percentage badge (e.g. `-25%` / `+40%`).
 
-### 3. „Wystaw ponownie” (Relist) dla sprzedających
-- Przycisk **`↻ Wystaw ponownie`** dostępny wyłącznie w **Twojej szafie** (na profilu) oraz na **stronie Twoich własnych ogłoszeń**.
-- Po kliknięciu otwiera formularz **„Sprzedaj”** (`/items/new`) i automatycznie uzupełnia:
-  - wszystkie zdjęcia ogłoszenia w pełnej jakości (z odfiltrowaniem awatara),
-  - **Tytuł**, **Opis** i **Cenę**,
-  - **Kategorię**, **Markę**, **Rozmiar**, **Stan**, **Kolory** (do 2) oraz **Tworzywo** + pomocniczą kartę z parametrami oryginału.
-- Po opublikowaniu nowego ogłoszenia wyświetla bezpieczny komunikat z przyciskiem **`Usuń stare ogłoszenie`** (przekierowuje na stare ogłoszenie, podświetla przycisk *Usuń*, a po usunięciu automatycznie zamyka drugą kartę i odświeża Twoją szafę).
+### 3. One-Click Relist ("Wystaw ponownie") for Sellers
+- **`↻ Wystaw ponownie`** button shown exclusively in **your own closet** (profile page) and on **your own listings**.
+- Opens Vinted's `/items/new` sell form in a new tab and automatically fills:
+  - all full-resolution listing photos (automatically filtering out profile avatars),
+  - **Title**, **Description**, and **Price**,
+  - **Category**, **Brand**, **Size**, **Condition**, **Colors** (up to 2), and **Material**, plus a floating reference card with the original item's attributes.
+- After you publish the new listing, displays a persistent prompt to delete the old duplicate — redirecting straight to the old listing with Vinted's **Delete** button highlighted, then automatically closing the extra tab and refreshing your closet once deleted.
 
-### 4. Dark Mode na Vinted
-- Ciemny motyw strony Vinted włączany jednym przełącznikiem na górze popupu wtyczki — zachowuje naturalne kolory zdjęć i dopasowuje wygląd paska cen, banerów oraz okna ustawień.
+### 4. Vinted Dark Mode
+- One-toggle dark theme at the top of the extension popup that preserves true photo colors and syncs across the price comparison bar, floating summary banners, and extension settings UI.
 
-### 5. Wygodne otwieranie okien i skróty
-- Domyślne otwieranie wyników w **bocznym oknie popup** obok Vinted (3 rozmiary do wyboru, opcja ponownego używania okna i **automatycznego zamykania po powrocie na Vinted**).
-- Skróty kliknięcia na przycisku `H` oraz pigułkach portali:
-  - `Ctrl` + klik → nowa karta w tle,
-  - `Shift` + klik → nowa aktywna karta.
-- Wsparcie dla wszystkich **24 europejskich i międzynarodowych domen Vinted** (`vinted.pl`, `.com`, `.de`, `.fr`, `.co.uk`, `.it`, `.es`, `.nl`, `.cz`, `.sk`, `.lt` i inne).
+### 5. Smart Window Management & Shortcuts
+- Opens results in a **docked side popup window** next to Vinted by default (3 widths, popup reuse, and **auto-close when returning to Vinted**).
+- Modifier shortcuts on the `H` button and portal pills:
+  - `Ctrl` + click → open in background tab,
+  - `Shift` + click → open in new active tab.
+- Supports all **24 regional and international Vinted domains** (`vinted.pl`, `.com`, `.de`, `.fr`, `.co.uk`, `.it`, `.es`, `.nl`, `.cz`, `.sk`, `.lt`, and more).
 
 ---
 
-## Instalacja (Brave / Chrome / Edge)
+## Installation (Brave / Chrome / Edge)
 
-1. Pobierz repozytorium (przycisk **Code → Download ZIP** i rozpakuj folder, lub przez Git):
+1. Download the repository (**Code → Download ZIP** and extract it, or clone with Git):
    ```bash
    git clone https://github.com/balenciagha/vintedHelper.git
    ```
-2. Otwórz w przeglądarce stronę rozszerzeń:
+2. Open your browser's extensions page:
    - Brave: `brave://extensions`
    - Chrome: `chrome://extensions`
    - Edge: `edge://extensions`
-3. Włącz **Tryb deweloperski** (prawy górny róg).
-4. Kliknij **Załaduj rozpakowane** (*Load unpacked*) i wskaż folder `vintedHelper`.
-5. Odśwież kartę z Vinted (`F5`).
+3. Enable **Developer mode** (top-right corner).
+4. Click **Load unpacked** and select the `vintedHelper` folder.
+5. Reload your Vinted tab (`F5`).
 
-> Po aktualizacji plików wtyczki kliknij ikonę odświeżenia (`↻`) przy **Vinted Helper** na liście rozszerzeń oraz wciśnij `F5` na stronie Vinted.
-
----
-
-## Wskazówki
-
-- **Najlepsze wyniki wyceny** dają **Vinted**, **eBay** oraz **eBay Sold** — mają najwięcej ofert i automatycznie liczą średnie ceny w PLN.
-- **eBay Sold** wymaga bycia zalogowanym na swoje konto na `ebay.com` w przeglądarce.
-- Wszystkie ustawienia zapisują się w `chrome.storage.sync`, a wtyczka nie wysyła żadnych danych na zewnętrzne serwery analityczne (korzysta wyłącznie z Vinted, wybranych portali cenowych, Google Lens oraz publicznego API NBP do kursów walut).
+> After pulling updates, click the reload icon (`↻`) on **Vinted Helper** in your extensions page and press `F5` on Vinted.
 
 ---
 
-## Struktura projektu
+## Notes & Privacy
 
-| Plik | Opis |
+- **Best price accuracy** comes from **Vinted**, **eBay**, and **eBay Sold**, which provide the highest match volume and automatic PLN averages.
+- **eBay Sold** requires being signed in to your `ebay.com` account in the browser.
+- All settings are stored locally via `chrome.storage.sync`. The extension uses no third-party tracking or analytics servers — it communicates only with Vinted, the selected resale portals, Google Lens, and the public NBP exchange-rate API.
+
+---
+
+## Project Structure
+
+| File | Description |
 | --- | --- |
-| `manifest.json` | Konfiguracja Manifest V3, uprawnienia i reguły dopasowania stron |
-| `src/shared.js` | Konfiguracja portali, normalizacja ustawień, parsowanie cen i statystyki |
-| `src/background.js` | Service worker: okna popup, auto-zamykanie, kursy NBP, fetch eBay, sesje Lens i Relist |
-| `src/content.js` | Logika na Vinted: przyciski Lens, pasek cen, podsumowanie katalogu, „Wystaw ponownie” |
-| `src/content.css` | Style UI na Vinted oraz Dark Mode |
-| `src/lens-reader.js` | Odczytywanie i ranking angielskich nazw z Google Lens (z ochroną przed błędną marką) |
-| `src/portal-reader.js` | Odczyt cen na żywo i baner podsumowania na eBay, Grailed, Depop i Vestiaire |
-| `src/portal-reader.css` | Style pływających kart podsumowania (jasny i ciemny motyw) |
-| `popup/` | Interfejs ustawień wtyczki z kategoriami akordeonowymi |
-| `icons/` | Ikony rozszerzenia oraz znak `H` na zdjęcia |
+| `manifest.json` | Manifest V3 configuration, permissions, and content-script rules |
+| `src/shared.js` | Portal definitions, settings normalization, price parsing, and stats |
+| `src/background.js` | Service worker: popup docking, auto-close, NBP rates, eBay fetch, Lens & Relist sessions |
+| `src/content.js` | Vinted integration: Lens buttons, price bar, catalog banner, and Relist automation |
+| `src/content.css` | Vinted UI styles and Dark Mode |
+| `src/lens-reader.js` | Google Lens title extraction and brand-aware candidate ranker |
+| `src/portal-reader.js` | Live DOM price extraction and floating summary card on eBay, Grailed, Depop, and Vestiaire |
+| `src/portal-reader.css` | Floating summary banner styles (light & dark themes) |
+| `popup/` | Categorized accordion settings popup UI |
+| `icons/` | Extension icons and transparent `H` photo mark |
