@@ -1612,7 +1612,10 @@
   const RELIST_PANEL_ID = 'vinted-relist-assistant';
   const RELIST_DELETE_BANNER_ID = 'vinted-relist-delete-banner';
   let relistAutofillStartedForUrl = '';
-  let relistPostPublishCheckedForUrl = '';
+  let relistDeleteBannerDismissed = false;
+  let relistPendingDeleteDraft = null;
+  let relistDraftQueryInFlight = false;
+  let relistLastDraftCheckTs = 0;
   let relistDeleteHighlightAppliedForUrl = '';
 
   const RELIST_ICON_SVG =
@@ -3001,6 +3004,15 @@
 
     renderRelistAssistantPanel(draft, statusState);
 
+    // Mark draft ready immediately so even if user clicks "Dodaj" quickly, post-publish delete prompt still triggers
+    try {
+      chrome.runtime.sendMessage({ type: 'UPDATE_RELIST_DRAFT', patch: { stage: 'filled' } }, () => {
+        void chrome.runtime.lastError;
+      });
+    } catch {
+      // Ignore
+    }
+
     const fillTextFields = () => {
       const titleInput =
         document.querySelector('input[name="title"]') ||
@@ -3328,6 +3340,8 @@
     `;
 
     const clearAndClose = () => {
+      relistDeleteBannerDismissed = true;
+      relistPendingDeleteDraft = null;
       try {
         chrome.runtime.sendMessage({ type: 'CLEAR_RELIST_DRAFT' }, () => {
           void chrome.runtime.lastError;
@@ -3350,6 +3364,8 @@
         deleteBtn.disabled = true;
         deleteBtn.textContent = 'Usuwam…';
         const deleted = await tryDeleteOldVintedListing(draft.itemId);
+        relistDeleteBannerDismissed = true;
+        relistPendingDeleteDraft = null;
         try {
           chrome.runtime.sendMessage({ type: 'CLEAR_RELIST_DRAFT' }, () => {
             void chrome.runtime.lastError;
@@ -3358,6 +3374,17 @@
           // Ignore
         }
         if (deleted) {
+          // Immediately hide the deleted duplicate card in the closet if currently visible
+          const oldLink = document.querySelector(`a[href*="/items/${draft.itemId}"]`);
+          const oldCard =
+            oldLink &&
+            (oldLink.closest('.feed-grid__item') ||
+              oldLink.closest('[data-testid*="product-item" i]') ||
+              oldLink.closest('[data-testid*="grid-item" i]'));
+          if (oldCard) {
+            oldCard.style.opacity = '0.3';
+            oldCard.style.pointerEvents = 'none';
+          }
           const textBox = banner.querySelector('.vinted-relist-delete__text');
           const actionsBox = banner.querySelector('.vinted-relist-delete__actions');
           if (textBox) textBox.textContent = '✓ Stare ogłoszenie zostało usunięte.';
@@ -3383,6 +3410,8 @@
 
   function syncPostPublishRelistPrompt() {
     if (isNewItemPage()) {
+      const existingDel = document.getElementById(RELIST_DELETE_BANNER_ID);
+      if (existingDel) existingDel.remove();
       return;
     }
 
@@ -3402,33 +3431,62 @@
       return;
     }
 
-    if (relistPostPublishCheckedForUrl === location.href) {
+    if (relistDeleteBannerDismissed) {
       return;
     }
-    relistPostPublishCheckedForUrl = location.href;
+
+    if (!isItemDetailPage() && !/^\/member\//i.test(location.pathname)) {
+      return;
+    }
+
+    // If banner is already mounted and visible, keep it intact
+    if (document.getElementById(RELIST_DELETE_BANNER_ID)) {
+      return;
+    }
 
     const currentItemId = getCurrentVintedItemId();
+
+    // If Vinted hydrated/re-rendered and removed our banner, immediately restore it from cached draft
+    if (relistPendingDeleteDraft) {
+      if (!currentItemId || String(currentItemId) !== String(relistPendingDeleteDraft.itemId)) {
+        renderPostPublishDeleteBanner(relistPendingDeleteDraft);
+      }
+      return;
+    }
+
+    // Avoid spamming background storage; re-check at most every 700ms while waiting
+    const now = Date.now();
+    if (relistDraftQueryInFlight || now - relistLastDraftCheckTs < 700) {
+      return;
+    }
+    relistDraftQueryInFlight = true;
+    relistLastDraftCheckTs = now;
+
     try {
       chrome.runtime.sendMessage({ type: 'GET_RELIST_DRAFT' }, (resp) => {
+        relistDraftQueryInFlight = false;
         void chrome.runtime.lastError;
         const draft = resp && resp.ok ? resp.draft : null;
         if (!draft || draft.stage !== 'filled') {
           return;
         }
-        // Only prompt in the exact tab where the relisted item was published
-        if (typeof draft.relistTabId === 'number' && resp.senderTabId !== draft.relistTabId) {
+        // Only show if we're in the relist tab OR on the user's own closet page right after publishing
+        const isSameTab =
+          typeof draft.relistTabId === 'number' && resp.senderTabId === draft.relistTabId;
+        const isFreshCloset =
+          /^\/member\//i.test(location.pathname) && Date.now() - (draft.createdAt || 0) < 10 * 60 * 1000;
+        if (!isSameTab && !isFreshCloset) {
           return;
         }
         // Do not prompt if we're looking at the old item itself
         if (currentItemId && String(currentItemId) === String(draft.itemId)) {
           return;
         }
-        if (isItemDetailPage() || /^\/member\//i.test(location.pathname)) {
-          renderPostPublishDeleteBanner(draft);
-        }
+        relistPendingDeleteDraft = draft;
+        renderPostPublishDeleteBanner(draft);
       });
     } catch {
-      // Ignore
+      relistDraftQueryInFlight = false;
     }
   }
 
