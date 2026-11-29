@@ -1613,7 +1613,7 @@
             if (location.href === startHref && !findPhotoResultsModalRoot()) {
               triggerNativePhotoFallbackToLens();
             }
-          }, 6500);
+          }, 9500);
         });
       });
     } catch {

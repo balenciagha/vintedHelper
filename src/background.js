@@ -974,13 +974,18 @@ async function tryReusePopupWindow(targetUrl, sourceWindowId, minPopupWidth = 0)
       openedAt: Date.now()
     });
     const updateOpts = { focused: true };
+    let resized = false;
     if (minPopupWidth > 0 && typeof win.width === 'number' && win.width < minPopupWidth) {
       updateOpts.width = minPopupWidth;
       if (typeof win.left === 'number') {
         updateOpts.left = Math.max(0, Math.round(win.left - (minPopupWidth - win.width)));
       }
+      resized = true;
     }
     await chrome.windows.update(popupMeta.windowId, updateOpts);
+    if (resized) {
+      await new Promise((r) => setTimeout(r, 80));
+    }
     await chrome.tabs.update(firstTab.id, { url: targetUrl, active: true });
     return firstTab.id;
   } catch {
@@ -1021,11 +1026,11 @@ async function openInPopupWindow(targetUrl, settings, sourceWindowId, minPopupWi
 
   let popupWidth = settings.popupWidth || DEFAULT_SETTINGS.popupWidth;
   if (minPopupWidth > 0) {
-    popupWidth = Math.min(Math.max(popupWidth, minPopupWidth), Math.max(560, baseWidth - 40));
+    popupWidth = Math.max(popupWidth, minPopupWidth);
   }
 
   const popupHeight = Math.max(600, Math.min(baseHeight - 56, 980));
-  const left = Math.round(Math.max(baseLeft + 16, baseLeft + baseWidth - popupWidth - 16));
+  const left = Math.round(Math.max(baseLeft + 8, baseLeft + baseWidth - popupWidth - 12));
   const top = Math.round(baseTop + 44);
 
   const created = await chrome.windows.create({
@@ -1148,9 +1153,9 @@ async function openVintedPhotoSearch(imageUrl, options = {}) {
     return { ok: false, error: 'Nie udało się zbudować adresu wyszukiwania.' };
   }
 
-  // Vinted mounts button[data-testid="search-by-image-button"] only at desktop breakpoint width
+  // Vinted mounts button[data-testid="search-by-image-button"] only at desktop breakpoint (>= 1200px)
   const lookupOpts = Object.assign({}, options, {
-    minPopupWidth: useNative ? 1040 : 0
+    minPopupWidth: useNative ? 1260 : 0
   });
 
   const result = await openLookupUrl(targetUrl, lookupOpts);
@@ -1191,6 +1196,9 @@ function runMainWorldVintedPhotoUpload(dataUrl, mimeType) {
 
     let done = false;
     let triggerClicked = false;
+    let modalUploadClicked = false;
+    let dropDispatched = false;
+    let modalOpenedAt = 0;
     let observer = null;
     let pollTimer = null;
     let cleanupTimer = null;
@@ -1260,6 +1268,32 @@ function runMainWorldVintedPhotoUpload(dataUrl, mimeType) {
       cleanup();
     }
 
+    function dispatchDropOnModal(modal) {
+      if (!modal || done || dropDispatched) {
+        return;
+      }
+      dropDispatched = true;
+      const dt = new DataTransfer();
+      dt.items.add(file);
+
+      const dropTarget =
+        modal.querySelector('[data-testid*="drop" i], [class*="drop" i], [role="presentation"]') ||
+        modal;
+
+      for (const evtType of ['dragenter', 'dragover', 'drop']) {
+        try {
+          const evt = new DragEvent(evtType, {
+            bubbles: true,
+            cancelable: true,
+            dataTransfer: dt
+          });
+          dropTarget.dispatchEvent(evt);
+        } catch {
+          // Ignore DragEvent constructor quirks
+        }
+      }
+    }
+
     function hookedInputClick() {
       if (!done && this && this.type === 'file') {
         applyFileToInput(this);
@@ -1299,6 +1333,47 @@ function runMainWorldVintedPhotoUpload(dataUrl, mimeType) {
       return null;
     }
 
+    function findImageSearchModal() {
+      const dialogs = Array.from(
+        document.querySelectorAll('[role="dialog"], [aria-modal="true"], [class*="Modal__content" i], [class*="modal" i]')
+      );
+      for (const dlg of dialogs) {
+        const text = (dlg.textContent || '').toLowerCase();
+        if (
+          text.includes('wyszukiwanie obrazem') ||
+          text.includes('dodaj obraz') ||
+          text.includes('przeciągnij obraz') ||
+          text.includes('image search') ||
+          text.includes('upload') ||
+          text.includes('drag')
+        ) {
+          return dlg;
+        }
+      }
+      return null;
+    }
+
+    function findModalUploadButton(modal) {
+      if (!modal) return null;
+      const buttons = Array.from(modal.querySelectorAll('button, [role="button"], label'));
+      for (const btn of buttons) {
+        const text = (btn.textContent || '').trim().toLowerCase();
+        if (!text) continue;
+        if (
+          text.includes('dodaj obraz') ||
+          text.includes('wybierz') ||
+          text.includes('prześlij') ||
+          text.includes('upload') ||
+          text.includes('add image') ||
+          text.includes('add photo') ||
+          text.includes('choose')
+        ) {
+          return btn;
+        }
+      }
+      return null;
+    }
+
     function findImageSearchButton() {
       return (
         document.querySelector('[data-testid="search-by-image-button"]') ||
@@ -1308,12 +1383,33 @@ function runMainWorldVintedPhotoUpload(dataUrl, mimeType) {
       );
     }
 
-    observer = new MutationObserver(() => {
+    function handleModalIfOpen() {
       if (done) return;
       const inp = findImageFileInput();
       if (inp) {
         setTimeout(() => applyFileToInput(inp), 60);
+        return;
       }
+      const modal = findImageSearchModal();
+      if (!modal) return;
+      if (!modalOpenedAt) {
+        modalOpenedAt = Date.now();
+      }
+      if (!modalUploadClicked) {
+        const uploadBtn = findModalUploadButton(modal);
+        if (uploadBtn) {
+          modalUploadClicked = true;
+          uploadBtn.click();
+          return;
+        }
+      }
+      if (!dropDispatched && Date.now() - modalOpenedAt >= 450) {
+        dispatchDropOnModal(modal);
+      }
+    }
+
+    observer = new MutationObserver(() => {
+      handleModalIfOpen();
     });
     observer.observe(document.documentElement, { childList: true, subtree: true });
 
@@ -1333,12 +1429,14 @@ function runMainWorldVintedPhotoUpload(dataUrl, mimeType) {
           triggerClicked = true;
           btn.click();
         }
+      } else {
+        handleModalIfOpen();
       }
     }
 
     attemptTrigger();
     pollTimer = setInterval(attemptTrigger, 120);
-    cleanupTimer = setTimeout(cleanup, 5500);
+    cleanupTimer = setTimeout(cleanup, 7500);
 
     return { ok: true };
   } catch (err) {
