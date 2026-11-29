@@ -22,7 +22,6 @@ const SESSION_LENS_SESSIONS_KEY = 'vintedLensIdentifySessions';
 const SESSION_LENS_NAME_CACHE_KEY = 'vintedLensNameCache';
 const SESSION_PORTAL_ORIGINS_KEY = 'vintedPortalOriginQueries';
 const SESSION_RELIST_DRAFT_KEY = 'vintedRelistActiveDraft';
-const SESSION_PENDING_DELETE_KEY = 'vintedRelistPendingDeletes';
 const LOCAL_RATES_KEY = 'vintedPlnExchangeRates';
 
 const CREATION_GRACE_MS = 550;
@@ -31,12 +30,10 @@ const PRICE_CACHE_TTL_MS = 15 * 60 * 1000;
 const LENS_SESSION_TTL_MS = 5 * 60 * 1000;
 const RELIST_DRAFT_TTL_MS = 30 * 60 * 1000;
 const AUTO_LENS_TIMEOUT_MS = 15 * 1000;
-const AUTO_DELETE_TIMEOUT_MS = 14 * 1000;
 const RATES_CACHE_TTL_MS = 12 * 60 * 60 * 1000;
 
 let pendingAutoCloseTimer = null;
 const autoIdentifyTimers = new Map();
-const autoDeleteTimers = new Map();
 
 async function getSettings() {
   const stored = await chrome.storage.sync.get(DEFAULT_SETTINGS);
@@ -856,7 +853,6 @@ chrome.tabs.onRemoved.addListener(async (removedTabId) => {
   await unregisterVintedTab(removedTabId);
   await removeLensIdentifySession(removedTabId);
   await removePortalOriginQuery(removedTabId);
-  await removePendingDeleteSession(removedTabId);
 });
 
 async function tryReusePopupWindow(targetUrl, sourceWindowId) {
@@ -1119,142 +1115,6 @@ async function handleStartRelistItem(draft, vintedOrigin, senderTab) {
   }
 }
 
-async function savePendingDeleteSession(tabId, meta) {
-  if (typeof tabId !== 'number') return;
-  try {
-    const data = await chrome.storage.session.get(SESSION_PENDING_DELETE_KEY);
-    const map = data[SESSION_PENDING_DELETE_KEY] && typeof data[SESSION_PENDING_DELETE_KEY] === 'object'
-      ? data[SESSION_PENDING_DELETE_KEY]
-      : {};
-    map[String(tabId)] = Object.assign({ createdAt: Date.now() }, meta);
-    await chrome.storage.session.set({ [SESSION_PENDING_DELETE_KEY]: map });
-  } catch {
-    // Ignore
-  }
-}
-
-async function getPendingDeleteSession(tabId) {
-  if (typeof tabId !== 'number') return null;
-  try {
-    const data = await chrome.storage.session.get(SESSION_PENDING_DELETE_KEY);
-    const map = data[SESSION_PENDING_DELETE_KEY] || {};
-    const entry = map[String(tabId)];
-    if (entry && Date.now() - (entry.createdAt || 0) <= 60 * 1000) {
-      return entry;
-    }
-  } catch {
-    // Ignore
-  }
-  return null;
-}
-
-async function removePendingDeleteSession(tabId) {
-  if (typeof tabId !== 'number') return;
-  const timer = autoDeleteTimers.get(tabId);
-  if (timer) {
-    clearTimeout(timer);
-    autoDeleteTimers.delete(tabId);
-  }
-  try {
-    const data = await chrome.storage.session.get(SESSION_PENDING_DELETE_KEY);
-    const map = data[SESSION_PENDING_DELETE_KEY] || {};
-    if (Object.prototype.hasOwnProperty.call(map, String(tabId))) {
-      delete map[String(tabId)];
-      await chrome.storage.session.set({ [SESSION_PENDING_DELETE_KEY]: map });
-    }
-  } catch {
-    // Ignore
-  }
-}
-
-async function completeAutoDeleteSession(deleteTabId) {
-  const session = await getPendingDeleteSession(deleteTabId);
-  if (!session) {
-    return { ok: false };
-  }
-  await removePendingDeleteSession(deleteTabId);
-  try {
-    await chrome.tabs.remove(deleteTabId);
-  } catch {
-    // Ignore
-  }
-  if (typeof session.sourceTabId === 'number') {
-    chrome.tabs.sendMessage(
-      session.sourceTabId,
-      { type: 'RELIST_OLD_DELETED', itemId: session.itemId },
-      () => {
-        void chrome.runtime.lastError;
-      }
-    );
-  }
-  return { ok: true };
-}
-
-async function handleAutoDeleteOldItem(itemId, sourceUrl, senderTab) {
-  if (!itemId || !isValidHttpUrl(sourceUrl)) {
-    return { ok: false, error: 'Brak danych do usunięcia.' };
-  }
-  const targetUrl = `${sourceUrl}${sourceUrl.includes('?') ? '&' : '?'}vh_delete_old=1`;
-  try {
-    const bgTab = await chrome.tabs.create({
-      url: targetUrl,
-      active: false,
-      windowId: senderTab ? senderTab.windowId : undefined
-    });
-    if (!bgTab || typeof bgTab.id !== 'number') {
-      return { ok: false };
-    }
-    const deleteTabId = bgTab.id;
-    const sourceTabId = senderTab && typeof senderTab.id === 'number' ? senderTab.id : null;
-    await savePendingDeleteSession(deleteTabId, {
-      itemId: String(itemId),
-      sourceTabId,
-      deleteTabId
-    });
-
-    const timeoutId = setTimeout(async () => {
-      autoDeleteTimers.delete(deleteTabId);
-      const stillPending = await getPendingDeleteSession(deleteTabId);
-      if (!stillPending) return;
-      await removePendingDeleteSession(deleteTabId);
-      // Fallback: focus the tab so the user can click Vinted's highlighted Delete button
-      try {
-        await chrome.tabs.update(deleteTabId, { active: true });
-      } catch {
-        // Ignore
-      }
-      if (typeof sourceTabId === 'number') {
-        chrome.tabs.sendMessage(
-          sourceTabId,
-          { type: 'RELIST_OLD_DELETE_FALLBACK', itemId: String(itemId) },
-          () => {
-            void chrome.runtime.lastError;
-          }
-        );
-      }
-    }, AUTO_DELETE_TIMEOUT_MS);
-
-    autoDeleteTimers.set(deleteTabId, timeoutId);
-    return { ok: true, started: true };
-  } catch (err) {
-    return { ok: false, error: err instanceof Error ? err.message : String(err) };
-  }
-}
-
-chrome.tabs.onUpdated.addListener(async (tabId, changeInfo) => {
-  if (!changeInfo || typeof changeInfo.url !== 'string') {
-    return;
-  }
-  const session = await getPendingDeleteSession(tabId);
-  if (!session) {
-    return;
-  }
-  // Once Vinted navigates away from /items/<oldId>, the item has been deleted!
-  if (!changeInfo.url.includes(`/items/${session.itemId}`)) {
-    await completeAutoDeleteSession(tabId);
-  }
-});
-
 chrome.contextMenus.onClicked.addListener(async (info, tab) => {
   if (info.menuItemId !== CONTEXT_MENU_ID || !info.srcUrl) {
     return;
@@ -1394,27 +1254,6 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
 
   if (message.type === 'FETCH_RELIST_PHOTO') {
     fetchRelistPhotoAsDataUrl(message.imageUrl)
-      .then((result) => sendResponse(result))
-      .catch((err) => sendResponse({ ok: false, error: String(err) }));
-    return true;
-  }
-
-  if (message.type === 'AUTO_DELETE_OLD_ITEM') {
-    handleAutoDeleteOldItem(message.itemId, message.url, sender ? sender.tab : null)
-      .then((result) => sendResponse(result))
-      .catch((err) => sendResponse({ ok: false, error: String(err) }));
-    return true;
-  }
-
-  if (message.type === 'GET_PENDING_DELETE_SESSION') {
-    getPendingDeleteSession(sender && sender.tab ? sender.tab.id : undefined)
-      .then((session) => sendResponse({ ok: true, session }))
-      .catch((err) => sendResponse({ ok: false, error: String(err) }));
-    return true;
-  }
-
-  if (message.type === 'REPORT_OLD_ITEM_DELETED') {
-    completeAutoDeleteSession(sender && sender.tab ? sender.tab.id : undefined)
       .then((result) => sendResponse(result))
       .catch((err) => sendResponse({ ok: false, error: String(err) }));
     return true;

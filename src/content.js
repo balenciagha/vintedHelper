@@ -3398,108 +3398,6 @@
     }
   }
 
-  function markOldListingDeletedOnUi(itemId) {
-    relistDeleteBannerDismissed = true;
-    relistPendingDeleteDraft = null;
-    if (itemId) {
-      const oldLink = document.querySelector(`a[href*="/items/${itemId}"]`);
-      const oldCard =
-        oldLink &&
-        (oldLink.closest('.feed-grid__item') ||
-          oldLink.closest('[data-testid*="product-item" i]') ||
-          oldLink.closest('[data-testid*="grid-item" i]'));
-      if (oldCard) {
-        oldCard.style.opacity = '0.28';
-        oldCard.style.pointerEvents = 'none';
-      }
-    }
-    const banner = document.getElementById(RELIST_DELETE_BANNER_ID);
-    if (banner) {
-      const textBox = banner.querySelector('.vinted-relist-delete__text');
-      const actionsBox = banner.querySelector('.vinted-relist-delete__actions');
-      if (textBox) textBox.textContent = '✓ Stare ogłoszenie zostało usunięte.';
-      if (actionsBox) actionsBox.remove();
-      setTimeout(() => {
-        if (banner.isConnected) banner.remove();
-      }, 3500);
-    }
-  }
-
-  async function runAutoDeleteOldListingInTab(itemId) {
-    const deleteTextRe =
-      /^(?:usuń|usuń ogłoszenie|delete|delete item|löschen|supprimer|elimina|eliminar)$/i;
-    const confirmTextRe =
-      /^(?:potwierdź i usuń|usuń|tak, usuń|potwierdź|confirm and delete|delete|confirm|yes, delete|löschen|supprimer)$/i;
-
-    // 1. Wait for Vinted's own Delete button on the item page
-    let deleteBtn = null;
-    for (let attempt = 0; attempt < 20; attempt++) {
-      const mainScope = document.querySelector('main') || document.body;
-      deleteBtn =
-        document.querySelector('[data-testid*="delete-item" i], [data-testid="item-delete-button"]') ||
-        Array.from(mainScope.querySelectorAll('button, [role="button"], a')).find((el) => {
-          if (!isElementVisible(el) || el.closest(`[${RELIST_UI_ATTR}="1"]`) || el.closest('header, nav')) {
-            return false;
-          }
-          return deleteTextRe.test(cleanText(el.textContent || ''));
-        }) ||
-        null;
-      if (deleteBtn) break;
-      await sleepMs(250);
-    }
-
-    if (!deleteBtn) {
-      return;
-    }
-
-    deleteBtn.classList.add('vinted-relist-delete-highlight');
-    triggerRealClick(deleteBtn);
-
-    // 2. Wait for Vinted's confirmation modal and click the confirm-delete button
-    let confirmed = false;
-    for (let attempt = 0; attempt < 20; attempt++) {
-      await sleepMs(220);
-      if (!location.pathname.includes(`/items/${itemId}`)) {
-        confirmed = true;
-        break;
-      }
-      const dialogs = Array.from(
-        document.querySelectorAll('[role="dialog"], [aria-modal="true"], [class*="Modal" i]')
-      ).filter((d) => isElementVisible(d) && !d.closest(`[${RELIST_UI_ATTR}="1"]`));
-
-      for (const dlg of dialogs) {
-        const confirmBtn =
-          dlg.querySelector('[data-testid*="confirm" i], [data-testid*="delete" i]') ||
-          Array.from(dlg.querySelectorAll('button, [role="button"]')).find((b) => {
-            if (!isElementVisible(b)) return false;
-            const txt = cleanText(b.textContent || '');
-            return confirmTextRe.test(txt);
-          });
-        if (confirmBtn) {
-          triggerRealClick(confirmBtn);
-          confirmed = true;
-          break;
-        }
-      }
-      if (confirmed) break;
-    }
-
-    // 3. Watch for SPA redirect away from /items/<itemId> after deletion completes
-    for (let attempt = 0; attempt < 30; attempt++) {
-      if (!location.pathname.includes(`/items/${itemId}`)) {
-        try {
-          chrome.runtime.sendMessage({ type: 'REPORT_OLD_ITEM_DELETED' }, () => {
-            void chrome.runtime.lastError;
-          });
-        } catch {
-          // Ignore
-        }
-        return;
-      }
-      await sleepMs(250);
-    }
-  }
-
   function renderPostPublishDeleteBanner(draft) {
     let banner = document.getElementById(RELIST_DELETE_BANNER_ID);
     if (!banner) {
@@ -3552,10 +3450,9 @@
     if (keepBtn) keepBtn.addEventListener('click', clearAndClose);
 
     if (deleteBtn) {
-      deleteBtn.addEventListener('click', async () => {
-        deleteBtn.disabled = true;
-        deleteBtn.textContent = 'Usuwam…';
-        const deleted = await tryDeleteOldVintedListing(draft.itemId);
+      deleteBtn.addEventListener('click', () => {
+        relistDeleteBannerDismissed = true;
+        relistPendingDeleteDraft = null;
         try {
           chrome.runtime.sendMessage({ type: 'CLEAR_RELIST_DRAFT' }, () => {
             void chrome.runtime.lastError;
@@ -3563,35 +3460,9 @@
         } catch {
           // Ignore
         }
-        if (deleted) {
-          markOldListingDeletedOnUi(draft.itemId);
-        } else {
-          // Run Vinted's native Delete -> Confirm flow quietly in a background tab (no redirect!)
-          deleteBtn.textContent = 'Usuwam w tle…';
-          try {
-            chrome.runtime.sendMessage(
-              {
-                type: 'AUTO_DELETE_OLD_ITEM',
-                itemId: draft.itemId,
-                url: draft.sourceUrl
-              },
-              (resp) => {
-                void chrome.runtime.lastError;
-                if (!resp || !resp.ok) {
-                  const oldUrl = `${draft.sourceUrl}${draft.sourceUrl.includes('?') ? '&' : '?'}vh_delete_old=1`;
-                  window.open(oldUrl, '_blank');
-                  relistDeleteBannerDismissed = true;
-                  relistPendingDeleteDraft = null;
-                  banner.remove();
-                }
-              }
-            );
-          } catch {
-            relistDeleteBannerDismissed = true;
-            relistPendingDeleteDraft = null;
-            banner.remove();
-          }
-        }
+        const oldUrl = `${draft.sourceUrl}${draft.sourceUrl.includes('?') ? '&' : '?'}vh_delete_old=1`;
+        banner.remove();
+        window.location.href = oldUrl;
       });
     }
   }
@@ -3607,26 +3478,13 @@
     if (params.get('vh_delete_old') === '1' && isItemDetailPage()) {
       if (relistDeleteHighlightAppliedForUrl !== location.href) {
         relistDeleteHighlightAppliedForUrl = location.href;
-        const itemId = getCurrentVintedItemId();
-        try {
-          chrome.runtime.sendMessage({ type: 'GET_PENDING_DELETE_SESSION' }, (resp) => {
-            void chrome.runtime.lastError;
-            const session = resp && resp.ok ? resp.session : null;
-            if (session && itemId && String(session.itemId) === String(itemId)) {
-              runAutoDeleteOldListingInTab(itemId);
-            } else {
-              const buttons = Array.from(document.querySelectorAll('button, a'));
-              const deleteBtn =
-                document.querySelector('[data-testid*="delete-item" i]') ||
-                buttons.find((b) => /^(?:usuń|delete)$/i.test(cleanText(b.textContent || '')));
-              if (deleteBtn) {
-                deleteBtn.classList.add('vinted-relist-delete-highlight');
-                deleteBtn.scrollIntoView({ behavior: 'smooth', block: 'center' });
-              }
-            }
-          });
-        } catch {
-          // Ignore
+        const buttons = Array.from(document.querySelectorAll('button, a'));
+        const deleteBtn =
+          document.querySelector('[data-testid*="delete-item" i]') ||
+          buttons.find((b) => /^(?:usuń|delete)$/i.test(cleanText(b.textContent || '')));
+        if (deleteBtn) {
+          deleteBtn.classList.add('vinted-relist-delete-highlight');
+          deleteBtn.scrollIntoView({ behavior: 'smooth', block: 'center' });
         }
       }
       return;
@@ -3866,19 +3724,6 @@
       if (bar && (!message.itemPath || bar.dataset.itemPath === message.itemPath)) {
         showLensRetryButton(bar);
       }
-      return;
-    }
-
-    if (message.type === 'RELIST_OLD_DELETED') {
-      markOldListingDeletedOnUi(message.itemId);
-      return;
-    }
-
-    if (message.type === 'RELIST_OLD_DELETE_FALLBACK') {
-      relistDeleteBannerDismissed = true;
-      relistPendingDeleteDraft = null;
-      const banner = document.getElementById(RELIST_DELETE_BANNER_ID);
-      if (banner) banner.remove();
     }
   });
 
