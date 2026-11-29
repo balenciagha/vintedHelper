@@ -6,8 +6,6 @@ const {
   VINTED_URL_PATTERNS,
   normalizeSettings,
   normalizeQueryKey,
-  getVintedDomainInfo,
-  buildVintedPhotoLensUrl,
   buildLensUrl,
   buildPortalUrl,
   isValidHttpUrl,
@@ -23,7 +21,6 @@ const SESSION_VINTED_TABS_KEY = 'vintedActiveVintedTabs';
 const SESSION_LENS_SESSIONS_KEY = 'vintedLensIdentifySessions';
 const SESSION_LENS_NAME_CACHE_KEY = 'vintedLensNameCache';
 const SESSION_PORTAL_ORIGINS_KEY = 'vintedPortalOriginQueries';
-const SESSION_PHOTO_SESSIONS_KEY = 'vintedPhotoSearchSessions';
 const LOCAL_RATES_KEY = 'vintedPlnExchangeRates';
 
 const CREATION_GRACE_MS = 550;
@@ -582,11 +579,14 @@ async function fetchEbayPortalStats(portalId, query, force = false) {
   }
 }
 
-async function handleFetchPriceEstimates(query, portalIds, force, senderTabId, itemPath = '') {
+async function handleFetchPriceEstimates(query, portalIds, force, senderTabId) {
   await registerVintedTab(senderTabId);
 
   const normalized = normalizeQueryKey(query);
-  const normalizedItemPath = normalizeQueryKey(itemPath);
+  if (!normalized || normalized.length < 2) {
+    return { ok: true, results: {} };
+  }
+
   const settings = await getSettings();
   const cache = await getPriceCache();
   const now = Date.now();
@@ -594,20 +594,6 @@ async function handleFetchPriceEstimates(query, portalIds, force, senderTabId, i
   const toFetch = [];
 
   for (const portalId of portalIds || []) {
-    if (portalId === 'vintedPhoto') {
-      if (normalizedItemPath) {
-        const cachedPhoto = cache[makeCacheKey('vintedPhoto', normalizedItemPath)];
-        if (cachedPhoto && now - (cachedPhoto.updatedAt || 0) < PRICE_CACHE_TTL_MS) {
-          results.vintedPhoto = cachedPhoto;
-        }
-      }
-      continue;
-    }
-
-    if (!normalized || normalized.length < 2) {
-      continue;
-    }
-
     const cached = cache[makeCacheKey(portalId, normalized)];
     if (!force && cached && now - (cached.updatedAt || 0) < PRICE_CACHE_TTL_MS) {
       results[portalId] = cached;
@@ -620,7 +606,7 @@ async function handleFetchPriceEstimates(query, portalIds, force, senderTabId, i
     }
   }
 
-  if (toFetch.length > 0 && normalized && normalized.length >= 2) {
+  if (toFetch.length > 0) {
     const fetchedEntries = await Promise.all(
       toFetch.map(async (portalId) => [portalId, await fetchEbayPortalStats(portalId, query, force)])
     );
@@ -632,92 +618,6 @@ async function handleFetchPriceEstimates(query, portalIds, force, senderTabId, i
   }
 
   return { ok: true, results };
-}
-
-async function registerPhotoSearchSession(tabId, sessionMeta) {
-  if (typeof tabId !== 'number') {
-    return;
-  }
-  try {
-    const data = await chrome.storage.session.get(SESSION_PHOTO_SESSIONS_KEY);
-    const map = data[SESSION_PHOTO_SESSIONS_KEY] && typeof data[SESSION_PHOTO_SESSIONS_KEY] === 'object'
-      ? data[SESSION_PHOTO_SESSIONS_KEY]
-      : {};
-    const now = Date.now();
-    for (const [k, v] of Object.entries(map)) {
-      if (!v || now - (v.createdAt || 0) > LENS_SESSION_TTL_MS) {
-        delete map[k];
-      }
-    }
-    map[String(tabId)] = Object.assign({ createdAt: now }, sessionMeta);
-    await chrome.storage.session.set({ [SESSION_PHOTO_SESSIONS_KEY]: map });
-  } catch {
-    // Ignore
-  }
-}
-
-async function getPhotoSearchSession(tabId) {
-  if (typeof tabId !== 'number') {
-    return null;
-  }
-  try {
-    const data = await chrome.storage.session.get(SESSION_PHOTO_SESSIONS_KEY);
-    const map = data[SESSION_PHOTO_SESSIONS_KEY] || {};
-    const entry = map[String(tabId)];
-    if (entry && Date.now() - (entry.createdAt || 0) <= LENS_SESSION_TTL_MS) {
-      return entry;
-    }
-  } catch {
-    // Ignore
-  }
-  return null;
-}
-
-async function removePhotoSearchSession(tabId) {
-  if (typeof tabId !== 'number') {
-    return;
-  }
-  try {
-    const data = await chrome.storage.session.get(SESSION_PHOTO_SESSIONS_KEY);
-    const map = data[SESSION_PHOTO_SESSIONS_KEY] || {};
-    if (Object.prototype.hasOwnProperty.call(map, String(tabId))) {
-      delete map[String(tabId)];
-      await chrome.storage.session.set({ [SESSION_PHOTO_SESSIONS_KEY]: map });
-    }
-  } catch {
-    // Ignore
-  }
-}
-
-async function fetchImageAsDataUrl(imageUrl) {
-  if (!isValidHttpUrl(imageUrl)) {
-    return { ok: false, error: 'Nieprawidłowy adres zdjęcia.' };
-  }
-  try {
-    const parsed = new URL(imageUrl);
-    if (!/(^|\.)vinted\.net$/i.test(parsed.hostname)) {
-      return { ok: false, error: 'Nieobsługiwana domena zdjęcia.' };
-    }
-    const resp = await fetch(imageUrl, { method: 'GET', cache: 'force-cache' });
-    if (!resp.ok) {
-      return { ok: false, error: `HTTP ${resp.status}` };
-    }
-    const contentType = (resp.headers.get('content-type') || 'image/jpeg').split(';')[0].trim();
-    const buffer = await resp.arrayBuffer();
-    const bytes = new Uint8Array(buffer);
-    let binary = '';
-    const chunkSize = 0x8000;
-    for (let i = 0; i < bytes.length; i += chunkSize) {
-      binary += String.fromCharCode.apply(null, bytes.subarray(i, i + chunkSize));
-    }
-    return {
-      ok: true,
-      mimeType: contentType || 'image/jpeg',
-      dataUrl: `data:${contentType || 'image/jpeg'};base64,${btoa(binary)}`
-    };
-  } catch (err) {
-    return { ok: false, error: err instanceof Error ? err.message : String(err) };
-  }
 }
 
 async function registerPortalOriginQuery(portalTabId, originalQuery) {
@@ -951,10 +851,9 @@ chrome.tabs.onRemoved.addListener(async (removedTabId) => {
   await unregisterVintedTab(removedTabId);
   await removeLensIdentifySession(removedTabId);
   await removePortalOriginQuery(removedTabId);
-  await removePhotoSearchSession(removedTabId);
 });
 
-async function tryReusePopupWindow(targetUrl, sourceWindowId, minPopupWidth = 0) {
+async function tryReusePopupWindow(targetUrl, sourceWindowId) {
   const popupMeta = await getPopupMeta();
   if (!popupMeta) {
     return false;
@@ -973,20 +872,8 @@ async function tryReusePopupWindow(targetUrl, sourceWindowId, minPopupWidth = 0)
       sourceWindowId: typeof sourceWindowId === 'number' ? sourceWindowId : popupMeta.sourceWindowId,
       openedAt: Date.now()
     });
-    const updateOpts = { focused: true };
-    let resized = false;
-    if (minPopupWidth > 0 && typeof win.width === 'number' && win.width < minPopupWidth) {
-      updateOpts.width = minPopupWidth;
-      if (typeof win.left === 'number') {
-        updateOpts.left = Math.max(0, Math.round(win.left - (minPopupWidth - win.width)));
-      }
-      resized = true;
-    }
-    await chrome.windows.update(popupMeta.windowId, updateOpts);
-    if (resized) {
-      await new Promise((r) => setTimeout(r, 80));
-    }
     await chrome.tabs.update(firstTab.id, { url: targetUrl, active: true });
+    await chrome.windows.update(popupMeta.windowId, { focused: true });
     return firstTab.id;
   } catch {
     await setPopupMeta(null);
@@ -994,9 +881,9 @@ async function tryReusePopupWindow(targetUrl, sourceWindowId, minPopupWidth = 0)
   }
 }
 
-async function openInPopupWindow(targetUrl, settings, sourceWindowId, minPopupWidth = 0) {
+async function openInPopupWindow(targetUrl, settings, sourceWindowId) {
   if (settings.reusePopup) {
-    const reusedTabId = await tryReusePopupWindow(targetUrl, sourceWindowId, minPopupWidth);
+    const reusedTabId = await tryReusePopupWindow(targetUrl, sourceWindowId);
     if (typeof reusedTabId === 'number') {
       return reusedTabId;
     }
@@ -1019,18 +906,14 @@ async function openInPopupWindow(targetUrl, settings, sourceWindowId, minPopupWi
     }
   }
 
+  const popupWidth = settings.popupWidth || DEFAULT_SETTINGS.popupWidth;
   const baseWidth = anchorWindow && typeof anchorWindow.width === 'number' ? anchorWindow.width : 1280;
   const baseHeight = anchorWindow && typeof anchorWindow.height === 'number' ? anchorWindow.height : 840;
   const baseLeft = anchorWindow && typeof anchorWindow.left === 'number' ? anchorWindow.left : 0;
   const baseTop = anchorWindow && typeof anchorWindow.top === 'number' ? anchorWindow.top : 0;
 
-  let popupWidth = settings.popupWidth || DEFAULT_SETTINGS.popupWidth;
-  if (minPopupWidth > 0) {
-    popupWidth = Math.max(popupWidth, minPopupWidth);
-  }
-
   const popupHeight = Math.max(600, Math.min(baseHeight - 56, 980));
-  const left = Math.round(Math.max(baseLeft + 8, baseLeft + baseWidth - popupWidth - 12));
+  const left = Math.round(Math.max(baseLeft + 16, baseLeft + baseWidth - popupWidth - 16));
   const top = Math.round(baseTop + 44);
 
   const created = await chrome.windows.create({
@@ -1073,12 +956,7 @@ async function openLookupUrl(targetUrl, options = {}) {
 
   try {
     if (mode === 'popup') {
-      openedTabId = await openInPopupWindow(
-        targetUrl,
-        settings,
-        options.windowId,
-        options.minPopupWidth || 0
-      );
+      openedTabId = await openInPopupWindow(targetUrl, settings, options.windowId);
     } else if (mode === 'tab-background') {
       const createdTab = await chrome.tabs.create({
         url: targetUrl,
@@ -1126,385 +1004,22 @@ async function openGoogleLens(imageUrl, options = {}) {
   }
   const settings = await getSettings();
   const result = await openLookupUrl(buildLensUrl(imageUrl, settings.lensLanguage), options);
-  if (result.ok && typeof result.openedTabId === 'number') {
-    await removePhotoSearchSession(result.openedTabId);
-    if (typeof options.tabId === 'number') {
-      await registerLensIdentifySession(result.openedTabId, {
-        sourceTabId: options.tabId,
-        itemPath: options.itemPath || ''
-      });
-    }
+  if (result.ok && typeof result.openedTabId === 'number' && typeof options.tabId === 'number') {
+    await registerLensIdentifySession(result.openedTabId, {
+      sourceTabId: options.tabId,
+      itemPath: options.itemPath || ''
+    });
   }
   return result;
-}
-
-async function openVintedPhotoSearch(imageUrl, options = {}) {
-  if (!isValidHttpUrl(imageUrl)) {
-    return { ok: false, error: 'Nie znaleziono zdjęcia przedmiotu.' };
-  }
-
-  const domainInfo = getVintedDomainInfo(options.vintedOrigin);
-  const useNative = Boolean(options.hasNativePhotoInput);
-  const targetUrl = useNative
-    ? `${domainInfo.origin}/?vh_photo=1`
-    : buildVintedPhotoLensUrl(imageUrl, domainInfo.origin);
-
-  if (!targetUrl) {
-    return { ok: false, error: 'Nie udało się zbudować adresu wyszukiwania.' };
-  }
-
-  // Vinted mounts button[data-testid="search-by-image-button"] only at desktop breakpoint (>= 1200px)
-  const lookupOpts = Object.assign({}, options, {
-    minPopupWidth: useNative ? 1260 : 0
-  });
-
-  const result = await openLookupUrl(targetUrl, lookupOpts);
-  if (result.ok && typeof result.openedTabId === 'number') {
-    await removeLensIdentifySession(result.openedTabId);
-    await registerPhotoSearchSession(result.openedTabId, {
-      mode: useNative ? 'vintedPhotoNative' : 'vintedPhotoLens',
-      photoUrl: imageUrl,
-      itemPath: options.itemPath || '',
-      currentItemId: options.currentItemId || '',
-      vintedOrigin: domainInfo.origin,
-      targetHost: domainInfo.host,
-      defaultCurrency: domainInfo.currency
-    });
-    if (options.itemPath) {
-      await registerPortalOriginQuery(result.openedTabId, options.itemPath);
-    }
-  }
-  return result;
-}
-
-function runMainWorldVintedPhotoUpload(dataUrl, mimeType) {
-  if (window.__vhNativePhotoUploadRan) {
-    return { ok: true, alreadyRan: true };
-  }
-  window.__vhNativePhotoUploadRan = true;
-
-  try {
-    const parts = dataUrl.split(',');
-    const byteString = atob(parts[1] || '');
-    const bytes = new Uint8Array(byteString.length);
-    for (let i = 0; i < byteString.length; i++) {
-      bytes[i] = byteString.charCodeAt(i);
-    }
-    const type = mimeType || 'image/jpeg';
-    const ext = type.includes('png') ? 'png' : type.includes('webp') ? 'webp' : 'jpg';
-    const file = new File([bytes], `vinted-item.${ext}`, { type, lastModified: Date.now() });
-
-    let done = false;
-    let triggerClicked = false;
-    let modalUploadClicked = false;
-    let dropDispatched = false;
-    let modalOpenedAt = 0;
-    let observer = null;
-    let pollTimer = null;
-    let cleanupTimer = null;
-
-    const origInputClick = HTMLInputElement.prototype.click;
-    const origShowOpenFilePicker =
-      typeof window.showOpenFilePicker === 'function' ? window.showOpenFilePicker : null;
-
-    function cleanup() {
-      if (HTMLInputElement.prototype.click === hookedInputClick) {
-        HTMLInputElement.prototype.click = origInputClick;
-      }
-      if (origShowOpenFilePicker && window.showOpenFilePicker === hookedShowOpenFilePicker) {
-        window.showOpenFilePicker = origShowOpenFilePicker;
-      }
-      if (observer) {
-        observer.disconnect();
-        observer = null;
-      }
-      if (pollTimer) {
-        clearInterval(pollTimer);
-        pollTimer = null;
-      }
-      if (cleanupTimer) {
-        clearTimeout(cleanupTimer);
-        cleanupTimer = null;
-      }
-    }
-
-    function applyFileToInput(input) {
-      if (!input || done) {
-        return;
-      }
-      done = true;
-
-      const dt = new DataTransfer();
-      dt.items.add(file);
-
-      const filesDesc = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'files');
-      if (filesDesc && typeof filesDesc.set === 'function') {
-        filesDesc.set.call(input, dt.files);
-      } else {
-        input.files = dt.files;
-      }
-
-      let tempAttached = false;
-      if (!input.isConnected && document.body) {
-        input.style.position = 'fixed';
-        input.style.left = '-9999px';
-        input.style.opacity = '0';
-        input.style.pointerEvents = 'none';
-        document.body.appendChild(input);
-        tempAttached = true;
-      }
-
-      input.dispatchEvent(new Event('input', { bubbles: true }));
-      input.dispatchEvent(new Event('change', { bubbles: true }));
-
-      if (tempAttached) {
-        setTimeout(() => {
-          if (input.parentElement) {
-            input.remove();
-          }
-        }, 250);
-      }
-
-      cleanup();
-    }
-
-    function dispatchDropOnModal(modal) {
-      if (!modal || done || dropDispatched) {
-        return;
-      }
-      dropDispatched = true;
-      const dt = new DataTransfer();
-      dt.items.add(file);
-
-      const dropTarget =
-        modal.querySelector('[data-testid*="drop" i], [class*="drop" i], [role="presentation"]') ||
-        modal;
-
-      for (const evtType of ['dragenter', 'dragover', 'drop']) {
-        try {
-          const evt = new DragEvent(evtType, {
-            bubbles: true,
-            cancelable: true,
-            dataTransfer: dt
-          });
-          dropTarget.dispatchEvent(evt);
-        } catch {
-          // Ignore DragEvent constructor quirks
-        }
-      }
-    }
-
-    function hookedInputClick() {
-      if (!done && this && this.type === 'file') {
-        applyFileToInput(this);
-        return;
-      }
-      return origInputClick.apply(this, arguments);
-    }
-
-    async function hookedShowOpenFilePicker() {
-      if (!done) {
-        done = true;
-        cleanup();
-        return [
-          {
-            kind: 'file',
-            name: file.name,
-            getFile: async () => file
-          }
-        ];
-      }
-      return origShowOpenFilePicker.apply(this, arguments);
-    }
-
-    HTMLInputElement.prototype.click = hookedInputClick;
-    if (origShowOpenFilePicker) {
-      window.showOpenFilePicker = hookedShowOpenFilePicker;
-    }
-
-    function findImageFileInput() {
-      const inputs = Array.from(document.querySelectorAll('input[type="file"]'));
-      for (const inp of inputs) {
-        const accept = (inp.getAttribute('accept') || '').toLowerCase();
-        if (!accept || accept.includes('image') || accept.includes('jpg') || accept.includes('png')) {
-          return inp;
-        }
-      }
-      return null;
-    }
-
-    function findImageSearchModal() {
-      const dialogs = Array.from(
-        document.querySelectorAll('[role="dialog"], [aria-modal="true"], [class*="Modal__content" i], [class*="modal" i]')
-      );
-      for (const dlg of dialogs) {
-        const text = (dlg.textContent || '').toLowerCase();
-        if (
-          text.includes('wyszukiwanie obrazem') ||
-          text.includes('dodaj obraz') ||
-          text.includes('przeciągnij obraz') ||
-          text.includes('image search') ||
-          text.includes('upload') ||
-          text.includes('drag')
-        ) {
-          return dlg;
-        }
-      }
-      return null;
-    }
-
-    function findModalUploadButton(modal) {
-      if (!modal) return null;
-      const buttons = Array.from(modal.querySelectorAll('button, [role="button"], label'));
-      for (const btn of buttons) {
-        const text = (btn.textContent || '').trim().toLowerCase();
-        if (!text) continue;
-        if (
-          text.includes('dodaj obraz') ||
-          text.includes('wybierz') ||
-          text.includes('prześlij') ||
-          text.includes('upload') ||
-          text.includes('add image') ||
-          text.includes('add photo') ||
-          text.includes('choose')
-        ) {
-          return btn;
-        }
-      }
-      return null;
-    }
-
-    function findImageSearchButton() {
-      return (
-        document.querySelector('[data-testid="search-by-image-button"]') ||
-        document.querySelector(
-          'header button[title*="Image search" i], header button[title*="obraz" i], header button[title*="zdjęci" i]'
-        )
-      );
-    }
-
-    function handleModalIfOpen() {
-      if (done) return;
-      const inp = findImageFileInput();
-      if (inp) {
-        setTimeout(() => applyFileToInput(inp), 60);
-        return;
-      }
-      const modal = findImageSearchModal();
-      if (!modal) return;
-      if (!modalOpenedAt) {
-        modalOpenedAt = Date.now();
-      }
-      if (!modalUploadClicked) {
-        const uploadBtn = findModalUploadButton(modal);
-        if (uploadBtn) {
-          modalUploadClicked = true;
-          uploadBtn.click();
-          return;
-        }
-      }
-      if (!dropDispatched && Date.now() - modalOpenedAt >= 450) {
-        dispatchDropOnModal(modal);
-      }
-    }
-
-    observer = new MutationObserver(() => {
-      handleModalIfOpen();
-    });
-    observer.observe(document.documentElement, { childList: true, subtree: true });
-
-    function attemptTrigger() {
-      if (done) {
-        cleanup();
-        return;
-      }
-      const existingInput = findImageFileInput();
-      if (existingInput) {
-        applyFileToInput(existingInput);
-        return;
-      }
-      if (!triggerClicked) {
-        const btn = findImageSearchButton();
-        if (btn) {
-          triggerClicked = true;
-          btn.click();
-        }
-      } else {
-        handleModalIfOpen();
-      }
-    }
-
-    attemptTrigger();
-    pollTimer = setInterval(attemptTrigger, 120);
-    cleanupTimer = setTimeout(cleanup, 7500);
-
-    return { ok: true };
-  } catch (err) {
-    return { ok: false, error: err instanceof Error ? err.message : String(err) };
-  }
-}
-
-async function handleRunVintedNativePhotoUpload(tabId) {
-  if (typeof tabId !== 'number') {
-    return { ok: false };
-  }
-  const session = await getPhotoSearchSession(tabId);
-  if (!session || session.mode !== 'vintedPhotoNative' || !session.photoUrl) {
-    return { ok: false };
-  }
-  const imgResp = await fetchImageAsDataUrl(session.photoUrl);
-  if (!imgResp || !imgResp.ok || !imgResp.dataUrl) {
-    return { ok: false, error: (imgResp && imgResp.error) || 'Nie udało się pobrać zdjęcia.' };
-  }
-  try {
-    const results = await chrome.scripting.executeScript({
-      target: { tabId },
-      world: 'MAIN',
-      func: runMainWorldVintedPhotoUpload,
-      args: [imgResp.dataUrl, imgResp.mimeType || 'image/jpeg']
-    });
-    const first = Array.isArray(results) && results[0] ? results[0].result : null;
-    return first && first.ok ? { ok: true } : { ok: false };
-  } catch (err) {
-    return { ok: false, error: err instanceof Error ? err.message : String(err) };
-  }
-}
-
-async function handleFallbackVintedPhotoToLens(tabId) {
-  if (typeof tabId !== 'number') {
-    return { ok: false };
-  }
-  const session = await getPhotoSearchSession(tabId);
-  if (!session || !session.photoUrl) {
-    return { ok: false };
-  }
-  const lensUrl = buildVintedPhotoLensUrl(session.photoUrl, session.vintedOrigin);
-  if (!lensUrl) {
-    return { ok: false };
-  }
-  await registerPhotoSearchSession(
-    tabId,
-    Object.assign({}, session, { mode: 'vintedPhotoLens' })
-  );
-  try {
-    await chrome.tabs.update(tabId, { url: lensUrl });
-    return { ok: true };
-  } catch (err) {
-    return { ok: false, error: err instanceof Error ? err.message : String(err) };
-  }
 }
 
 async function openPortalSearch(portalId, query, options = {}) {
-  if (portalId === 'vintedPhoto') {
-    return openVintedPhotoSearch(options.imageUrl, options);
-  }
   const portalUrl = buildPortalUrl(portalId, query, options.vintedOrigin);
   if (!portalUrl) {
     return { ok: false, error: 'Nieprawidłowy portal lub puste zapytanie.' };
   }
   const result = await openLookupUrl(portalUrl, options);
   if (result.ok && typeof result.openedTabId === 'number') {
-    await removePhotoSearchSession(result.openedTabId);
     await registerPortalOriginQuery(result.openedTabId, query);
   }
   return result;
@@ -1575,42 +1090,10 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     openPortalSearch(message.portalId, message.query, {
       modeOverride: message.modeOverride,
       vintedOrigin: message.vintedOrigin,
-      imageUrl: message.imageUrl,
-      itemPath: message.itemPath,
-      currentItemId: message.currentItemId,
-      hasNativePhotoInput: Boolean(message.hasNativePhotoInput),
       tabId: sender && sender.tab ? sender.tab.id : undefined,
       windowId: sender && sender.tab ? sender.tab.windowId : undefined,
       tabIndex: sender && sender.tab ? sender.tab.index : undefined
     })
-      .then((result) => sendResponse(result))
-      .catch((err) => sendResponse({ ok: false, error: String(err) }));
-    return true;
-  }
-
-  if (message.type === 'GET_PHOTO_SEARCH_SESSION') {
-    getPhotoSearchSession(sender && sender.tab ? sender.tab.id : undefined)
-      .then((session) => sendResponse({ ok: true, session }))
-      .catch((err) => sendResponse({ ok: false, error: String(err) }));
-    return true;
-  }
-
-  if (message.type === 'FETCH_IMAGE_DATA_URL') {
-    fetchImageAsDataUrl(message.imageUrl)
-      .then((result) => sendResponse(result))
-      .catch((err) => sendResponse({ ok: false, error: String(err) }));
-    return true;
-  }
-
-  if (message.type === 'RUN_VINTED_NATIVE_PHOTO_UPLOAD') {
-    handleRunVintedNativePhotoUpload(sender && sender.tab ? sender.tab.id : undefined)
-      .then((result) => sendResponse(result))
-      .catch((err) => sendResponse({ ok: false, error: String(err) }));
-    return true;
-  }
-
-  if (message.type === 'FALLBACK_VINTED_PHOTO_TO_LENS') {
-    handleFallbackVintedPhotoToLens(sender && sender.tab ? sender.tab.id : undefined)
       .then((result) => sendResponse(result))
       .catch((err) => sendResponse({ ok: false, error: String(err) }));
     return true;
@@ -1621,8 +1104,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       message.query,
       message.portalIds,
       Boolean(message.force),
-      sender && sender.tab ? sender.tab.id : undefined,
-      message.itemPath || ''
+      sender && sender.tab ? sender.tab.id : undefined
     )
       .then((result) => sendResponse(result))
       .catch((err) => sendResponse({ ok: false, error: String(err) }));

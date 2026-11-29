@@ -70,12 +70,6 @@
   color: #006670;
 }
 
-.vinted-portal-banner__pill--vinted-photo {
-  background: #e2f3f6;
-  border-color: #a6d6df;
-  color: #005b66;
-}
-
 .vinted-portal-banner__pill--ebay-sold {
   background: #e7f6ec;
   border-color: #b7e3c5;
@@ -255,12 +249,6 @@
   background: #14363a;
   border-color: #1f5b63;
   color: #7ee7ef;
-}
-
-.vinted-portal-banner.is-dark .vinted-portal-banner__pill--vinted-photo {
-  background: #13363c;
-  border-color: #1f5c68;
-  color: #82eaf5;
 }
 
 .vinted-portal-banner.is-dark .vinted-portal-banner__pill--ebay-sold {
