@@ -2261,7 +2261,7 @@
     }
   }
 
-  function setReactFormValue(el, value) {
+  function setReactFormValue(el, value, shouldBlur = true) {
     if (!el || value === undefined || value === null || value === '') {
       return false;
     }
@@ -2282,7 +2282,9 @@
     }
     el.dispatchEvent(new Event('input', { bubbles: true }));
     el.dispatchEvent(new Event('change', { bubbles: true }));
-    el.dispatchEvent(new Event('blur', { bubbles: true }));
+    if (shouldBlur) {
+      el.dispatchEvent(new Event('blur', { bubbles: true }));
+    }
     return true;
   }
 
@@ -2632,28 +2634,25 @@
     return { base, stripped };
   }
 
-  function findMatchingDropdownOption(scope, targetText, allowSizePrefix = false) {
-    if (!scope || !targetText) return null;
+  function findMatchingDropdownOptions(scope, targetText, allowSizePrefix = false) {
+    if (!scope || !targetText) return [];
     const target = cleanText(targetText).toLowerCase();
-    if (!target) return null;
+    if (!target) return [];
 
     const targetNorm = allowSizePrefix ? normalizeSizeToken(target) : null;
 
-    // Scan visible option/text elements inside the open dropdown so we match exact option labels
-    // even when Vinted renders custom divs, pill buttons, radio labels, checkbox rows, or 2-line descriptions.
     const nodes = Array.from(
       scope.querySelectorAll(
         'button, label, [role="option"], [role="menuitem"], [role="button"], li, span, div, p, h2, h3, h4, strong, a'
       )
     ).filter((el) => isElementVisible(el) && !el.closest(`[${RELIST_UI_ATTR}="1"]`));
 
-    let exactLeaf = null;
-    let sizeBaseLeaf = null;
-    let sizeStrippedLeaf = null;
-    let startsWithLeaf = null;
+    const exactList = [];
+    const sizeBaseList = [];
+    const sizeStrippedList = [];
+    const startsWithList = [];
 
     for (const el of nodes) {
-      // Skip large wrapper containers that hold multiple choices
       if (el.querySelector('ul, ol')) continue;
       if (el.querySelectorAll('li, [role="option"], input[type="radio"], input[type="checkbox"]').length > 1) {
         continue;
@@ -2671,52 +2670,86 @@
       if (!text || text.length > 90) continue;
 
       if (text === target) {
-        exactLeaf = el;
-        break;
+        exactList.push(el);
+        continue;
       }
 
       if (allowSizePrefix && targetNorm) {
         const optNorm = normalizeSizeToken(text);
-        if (!sizeBaseLeaf && optNorm.base && targetNorm.base && optNorm.base === targetNorm.base) {
-          sizeBaseLeaf = el;
+        if (optNorm.base && targetNorm.base && optNorm.base === targetNorm.base) {
+          sizeBaseList.push(el);
+          continue;
         }
-        if (
-          !sizeStrippedLeaf &&
-          optNorm.stripped &&
-          targetNorm.stripped &&
-          optNorm.stripped === targetNorm.stripped
-        ) {
-          sizeStrippedLeaf = el;
+        if (optNorm.stripped && targetNorm.stripped && optNorm.stripped === targetNorm.stripped) {
+          sizeStrippedList.push(el);
+          continue;
         }
       }
 
-      if (!startsWithLeaf && (text.startsWith(`${target} `) || text.startsWith(`${target}/`))) {
-        startsWithLeaf = el;
+      if (text.startsWith(`${target} `) || text.startsWith(`${target}/`)) {
+        startsWithList.push(el);
       }
     }
 
-    const chosenLeaf = exactLeaf || sizeBaseLeaf || sizeStrippedLeaf || startsWithLeaf;
-    return chosenLeaf ? resolveClickableOptionTarget(chosenLeaf, scope) : null;
+    const orderedLeaves = [...exactList, ...sizeBaseList, ...sizeStrippedList, ...startsWithList];
+    const resolved = [];
+    const seen = new Set();
+    for (const leaf of orderedLeaves) {
+      const targetEl = resolveClickableOptionTarget(leaf, scope);
+      if (targetEl && !seen.has(targetEl)) {
+        seen.add(targetEl);
+        resolved.push(targetEl);
+      }
+    }
+    return resolved;
+  }
+
+  function findMatchingDropdownOption(scope, targetText, allowSizePrefix = false) {
+    const list = findMatchingDropdownOptions(scope, targetText, allowSizePrefix);
+    return list[0] || null;
   }
 
   async function clickOptionElement(optEl) {
     if (!optEl) return false;
+    try {
+      optEl.scrollIntoView({ behavior: 'instant', block: 'nearest' });
+    } catch {
+      // Ignore
+    }
     const checkOrRadio = optEl.querySelector('input[type="checkbox"], input[type="radio"]');
     if (checkOrRadio) {
       if (checkOrRadio.checked) {
         return true;
       }
-      triggerRealClick(optEl);
-      await sleepMs(90);
+      // Single clean click so we never double-toggle a checkbox/radio
+      checkOrRadio.click();
+      await sleepMs(120);
       if (!checkOrRadio.checked) {
-        triggerRealClick(checkOrRadio);
-        await sleepMs(90);
+        optEl.click();
+        await sleepMs(120);
       }
-      return true;
+      return Boolean(checkOrRadio.checked);
     }
-    triggerRealClick(optEl);
-    await sleepMs(100);
+    optEl.click();
+    await sleepMs(140);
     return true;
+  }
+
+  function isSingleInputFilled(input, targetValue, allowSizePrefix = false) {
+    if (!input) return false;
+    const val = cleanText(input.value || '').toLowerCase();
+    if (!val) return false;
+    if (!targetValue) return true;
+    const target = cleanText(targetValue).toLowerCase();
+    if (val === target || val.includes(target)) return true;
+    if (allowSizePrefix) {
+      const a = normalizeSizeToken(val);
+      const b = normalizeSizeToken(target);
+      if ((a.base && b.base && a.base === b.base) || (a.stripped && b.stripped && a.stripped === b.stripped)) {
+        return true;
+      }
+    }
+    return false;
   }
 
   async function closeOpenDropdown(inputEl) {
@@ -2812,13 +2845,7 @@
     const input = findRelistFormInput(selectors, placeholderPatterns);
     if (!input) return false;
 
-    const targetLower = cleanText(targetValue).toLowerCase();
-    const currentVal = cleanText(input.value || '').toLowerCase();
-    if (
-      currentVal &&
-      (currentVal === targetLower ||
-        (options.allowSizePrefix && currentVal.split(/\s*\/\s*|\s*\(/)[0].trim() === targetLower))
-    ) {
+    if (isSingleInputFilled(input, targetValue, Boolean(options.allowSizePrefix))) {
       return true;
     }
 
@@ -2834,32 +2861,49 @@
           'input[type="text"], input[type="search"], input:not([type="checkbox"]):not([type="radio"]):not([type="hidden"])'
         ) || (!input.readOnly ? input : null);
       if (searchBox) {
-        setReactFormValue(searchBox, targetValue);
-        await sleepMs(550);
+        searchBox.focus();
+        // Do NOT blur searchable dropdown input (blur closes the brand menu!)
+        setReactFormValue(searchBox, targetValue, false);
+        await sleepMs(750);
       }
       scope = findOpenDropdownScope(input) || scope;
     }
 
-    let opt = null;
-    const maxOptionChecks = options.allowSizePrefix ? 6 : 2;
+    let candidates = [];
+    const maxOptionChecks = options.allowSizePrefix || options.searchable ? 6 : 2;
     for (let check = 0; check < maxOptionChecks; check++) {
       scope = findOpenDropdownScope(input) || scope;
-      opt = findMatchingDropdownOption(scope, targetValue, Boolean(options.allowSizePrefix));
-      if (opt) break;
-      await sleepMs(240);
+      candidates = findMatchingDropdownOptions(scope, targetValue, Boolean(options.allowSizePrefix));
+      if (candidates.length > 0) break;
+      await sleepMs(260);
     }
 
-    if (opt) {
+    let verified = false;
+    for (const opt of candidates.slice(0, 4)) {
       await clickOptionElement(opt);
-      await sleepMs(200);
-      if (findOpenDropdownScope(input)) {
-        await closeOpenDropdown(input);
+      await sleepMs(220);
+      if (isSingleInputFilled(input, targetValue, Boolean(options.allowSizePrefix))) {
+        verified = true;
+        break;
       }
-      return true;
+      // If clicking the element didn't register, try a full mouse sequence on it
+      triggerRealClick(opt);
+      await sleepMs(220);
+      if (isSingleInputFilled(input, targetValue, Boolean(options.allowSizePrefix))) {
+        verified = true;
+        break;
+      }
+      // Re-open dropdown if it closed without setting the value
+      if (!findOpenDropdownScope(input)) {
+        scope = await openAndCaptureDropdown(input);
+        if (!scope) break;
+      }
     }
 
-    await closeOpenDropdown(input);
-    return false;
+    if (findOpenDropdownScope(input)) {
+      await closeOpenDropdown(input);
+    }
+    return verified || isSingleInputFilled(input, targetValue, Boolean(options.allowSizePrefix));
   }
 
   async function selectVintedMultiDropdown(selectors, placeholderPatterns, targetValues, maxSelect = 2) {
@@ -2869,25 +2913,44 @@
     const input = findRelistFormInput(selectors, placeholderPatterns);
     if (!input) return false;
 
+    const existingVal = cleanText(input.value || '').toLowerCase();
+    if (existingVal && list.every((v) => existingVal.includes(cleanText(v).toLowerCase()))) {
+      return true;
+    }
+
     let scope = await openAndCaptureDropdown(input);
     if (!scope) {
       await closeOpenDropdown(input);
       return false;
     }
 
-    let selectedCount = 0;
     for (const val of list) {
       scope = findOpenDropdownScope(input) || scope;
-      const opt = findMatchingDropdownOption(scope, val, false);
-      if (opt) {
+      if (!scope) break;
+      const valLower = cleanText(val).toLowerCase();
+      if (cleanText(input.value || '').toLowerCase().includes(valLower)) {
+        continue;
+      }
+      const candidates = findMatchingDropdownOptions(scope, val, false);
+      for (const opt of candidates.slice(0, 3)) {
+        const beforeVal = cleanText(input.value || '').toLowerCase();
         await clickOptionElement(opt);
-        await sleepMs(160);
-        selectedCount++;
+        await sleepMs(220);
+        const afterVal = cleanText(input.value || '').toLowerCase();
+        if (afterVal.includes(valLower) || (afterVal && afterVal !== beforeVal)) {
+          break;
+        }
+        triggerRealClick(opt);
+        await sleepMs(220);
+        if (cleanText(input.value || '').toLowerCase().includes(valLower)) {
+          break;
+        }
       }
     }
 
     await closeOpenDropdown(input);
-    return selectedCount > 0;
+    const finalVal = cleanText(input.value || '').toLowerCase();
+    return Boolean(finalVal) && list.some((v) => finalVal.includes(cleanText(v).toLowerCase()));
   }
 
   async function runRelistFormAutofill(draft, skipPhotosIfDone = false) {
@@ -3093,8 +3156,51 @@
       }
     }
 
-    // Re-ensure text fields weren't wiped during category/photo hydration
-    setTimeout(fillTextFields, 500);
+    // Re-ensure text fields weren't wiped during category/photo hydration + 2nd verification pass for any still-empty dropdown
+    await sleepMs(500);
+    fillTextFields();
+
+    if (draft.brand && !statusState.brandFilled) {
+      try {
+        statusState.brandFilled = await selectVintedSingleDropdown(
+          ['input[name="brand"]', 'input#brand', '[data-testid*="brand" i] input'],
+          [/wybierz mark/i, /select a brand/i, /brand/i],
+          draft.brand,
+          { searchable: true }
+        );
+        renderRelistAssistantPanel(draft, statusState);
+      } catch {
+        // Ignore
+      }
+    }
+
+    if (draft.size && !statusState.sizeFilled) {
+      try {
+        statusState.sizeFilled = await selectVintedSingleDropdown(
+          ['input[name="size"]', 'input#size', '[data-testid*="size" i] input'],
+          [/wybierz rozmiar/i, /select a size/i, /\bsize\b/i],
+          draft.size,
+          { allowSizePrefix: true }
+        );
+        renderRelistAssistantPanel(draft, statusState);
+      } catch {
+        // Ignore
+      }
+    }
+
+    if (Array.isArray(draft.colors) && draft.colors.length > 0 && !statusState.colorFilled) {
+      try {
+        statusState.colorFilled = await selectVintedMultiDropdown(
+          ['input[name="color"]', 'input#color', '[data-testid*="color" i] input'],
+          [/wybierz.*kolor/i, /select.*colou?r/i, /colou?r/i],
+          draft.colors,
+          2
+        );
+        renderRelistAssistantPanel(draft, statusState);
+      } catch {
+        // Ignore
+      }
+    }
 
     try {
       chrome.runtime.sendMessage({ type: 'UPDATE_RELIST_DRAFT', patch: { stage: 'filled' } }, () => {
