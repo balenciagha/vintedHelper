@@ -781,10 +781,11 @@ html.vinted-lens--dark-mode .vinted-price-pill--vestiaire {
 
 .vinted-relist-panel {
   position: fixed;
-  right: 16px;
+  left: 16px;
+  right: auto;
   bottom: 16px;
   z-index: 2147483640;
-  width: 310px;
+  width: 296px;
   max-width: calc(100vw - 24px);
   padding: 12px 13px;
   border: 1px solid #dde4e8;
@@ -1057,6 +1058,18 @@ html.vinted-lens--dark-mode .vinted-relist-panel,
 
 .vinted-relist-panel.is-dark .vinted-relist-panel__link {
   color: #46c8d3;
+}
+
+.vinted-relist-panel.is-dark .vinted-portal-banner__close {
+  background: #232b31;
+  border-color: #36424c;
+  color: #b4c2cc;
+}
+
+.vinted-relist-panel.is-dark .vinted-portal-banner__close:hover {
+  background: #14363a;
+  border-color: #46c8d3;
+  color: #7ee7ef;
 }
 
 .vinted-portal-banner.is-dark .vinted-relist-delete__text {
