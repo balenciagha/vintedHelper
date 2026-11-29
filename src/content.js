@@ -207,6 +207,11 @@
       return false;
     }
 
+    // Never show Google Lens H button on the create/edit listing form (avoids covering photo delete ×)
+    if (/^\/items\/(?:new|\d+\/edit)\b/i.test(location.pathname)) {
+      return false;
+    }
+
     const url = extractBestImageUrl(img);
     if (!url || !isVintedCdnUrl(url)) {
       return false;
@@ -1688,14 +1693,45 @@
     return '';
   }
 
-  function dedupeHighResVintedPhotos(urls) {
+  function getVintedCdnPhotoToken(url) {
+    if (typeof url !== 'string') return '';
+    const match = url.match(/\/t\/([^/?#]+)/i);
+    return match ? match[1].toLowerCase() : '';
+  }
+
+  function collectBlockedAvatarTokens() {
+    const tokens = new Set();
+    const avatarImgs = document.querySelectorAll(
+      [
+        'header img',
+        'nav img',
+        '[class*="avatar" i] img',
+        '[class*="Avatar"] img',
+        '[data-testid*="avatar" i] img',
+        '[data-testid*="user-photo" i] img',
+        '[data-testid*="profile" i] img',
+        'img[alt*="avatar" i]',
+        'img[alt*="profile" i]'
+      ].join(',')
+    );
+    for (const img of avatarImgs) {
+      const url = extractBestImageUrl(img);
+      const token = getVintedCdnPhotoToken(url);
+      if (token) tokens.add(token);
+    }
+    return tokens;
+  }
+
+  function dedupeHighResVintedPhotos(urls, blockedTokens = new Set()) {
     const out = [];
     const seen = new Set();
     for (const raw of urls || []) {
       if (!isValidHttpUrl(raw) || !isVintedCdnUrl(raw)) continue;
       if (/\/(24x24|32x32|40x40|48x48|50x50|64x64|70x70|100x100)\//i.test(raw)) continue;
-      // Normalize query params for deduping while preserving the full signed URL
-      const baseKey = raw.split('?')[0].replace(/\/f800\//i, '/full/');
+      const token = getVintedCdnPhotoToken(raw);
+      if (token && blockedTokens.has(token)) continue;
+      // Deduplicate by CDN image token (or normalized base URL) while keeping full signed URL
+      const baseKey = token || raw.split('?')[0].replace(/\/f800\//i, '/full/');
       if (seen.has(baseKey)) continue;
       seen.add(baseKey);
       out.push(raw);
@@ -1704,7 +1740,33 @@
     return out;
   }
 
-  function scrapeCurrentItemDomForRelist(itemId) {
+  function findStrictItemGalleryPhotos(blockedTokens) {
+    const galleryContainers = document.querySelectorAll(
+      [
+        '[data-testid*="item-photo" i]',
+        '[data-testid*="photo-gallery" i]',
+        '[class*="item-photo" i]',
+        '[class*="item-photos" i]',
+        '[class*="ItemPhoto"]',
+        '[class*="gallery" i]'
+      ].join(',')
+    );
+    const urls = [];
+    for (const container of galleryContainers) {
+      for (const img of container.querySelectorAll('img')) {
+        if (!img.isConnected) continue;
+        if (img.closest('[data-testid*="seller" i], [data-testid*="user" i], [class*="avatar" i]')) {
+          continue;
+        }
+        const url = extractBestImageUrl(img);
+        if (!url || !isVintedCdnUrl(url) || isAvatarOrUiImage(img, url)) continue;
+        urls.push(url);
+      }
+    }
+    return dedupeHighResVintedPhotos(urls, blockedTokens);
+  }
+
+  function scrapeCurrentItemDomForRelist(itemId, blockedTokens) {
     const jsonLd = extractJsonLdProduct();
     const titleEl =
       document.querySelector('[data-testid="item-page-summary-plugin"] h1') ||
@@ -1755,7 +1817,7 @@
       description,
       price,
       currency: 'PLN',
-      photoUrls: dedupeHighResVintedPhotos(findGalleryPhotoUrls()),
+      photoUrls: findStrictItemGalleryPhotos(blockedTokens),
       brand,
       category,
       size,
@@ -1764,7 +1826,48 @@
     };
   }
 
-  async function fetchItemHtmlFallbackForRelist(itemId) {
+  function extractPhotosArrayFromSerializedHtml(html) {
+    const photos = [];
+    const normalized = html.replace(/\\"/g, '"').replace(/\\u0026/g, '&');
+    const markerRe = /"photos"\s*:\s*\[/g;
+    let match;
+
+    while ((match = markerRe.exec(normalized)) !== null) {
+      const startIdx = match.index + match[0].length - 1;
+      let depth = 0;
+      let endIdx = -1;
+      const limit = Math.min(normalized.length, startIdx + 60000);
+      for (let i = startIdx; i < limit; i++) {
+        const ch = normalized[i];
+        if (ch === '[') depth++;
+        else if (ch === ']') {
+          depth--;
+          if (depth === 0) {
+            endIdx = i + 1;
+            break;
+          }
+        }
+      }
+      if (endIdx === -1) continue;
+
+      const slice = normalized.slice(startIdx, endIdx);
+      const urlRe = /"(?:full_size_url|url)"\s*:\s*"(https:\/\/images\d*\.vinted\.net\/t\/[^"]+)"/gi;
+      let uMatch;
+      const foundInArray = [];
+      while ((uMatch = urlRe.exec(slice)) !== null) {
+        if (/\/f800\/|\/full\//i.test(uMatch[1])) {
+          foundInArray.push(uMatch[1]);
+        }
+      }
+      if (foundInArray.length > 0) {
+        photos.push(...foundInArray);
+        break;
+      }
+    }
+    return photos;
+  }
+
+  async function fetchItemHtmlFallbackForRelist(itemId, blockedTokens) {
     try {
       const resp = await fetch(`${location.origin}/items/${itemId}`, {
         method: 'GET',
@@ -1810,17 +1913,16 @@
         }
       }
 
-      const ogImg = doc.querySelector('meta[property="og:image"]');
-      if (ogImg && ogImg.getAttribute('content')) {
-        photos.push(ogImg.getAttribute('content'));
+      // Extract ONLY the item's own serialized "photos":[...] array (never user.photo or similar items)
+      const arrayPhotos = extractPhotosArrayFromSerializedHtml(html);
+      if (arrayPhotos.length > 0) {
+        photos.push(...arrayPhotos);
       }
 
-      // Extract full_size_url / f800 gallery photo URLs from serialized page payload if present
-      const imgUrlMatches = html.match(/https:\/\/images\d*\.vinted\.net\/t\/[^"'\s\\<>]+/gi) || [];
-      for (const rawUrl of imgUrlMatches) {
-        const unescaped = rawUrl.replace(/\\u0026/g, '&');
-        if (/\/f800\/|\/full\//i.test(unescaped)) {
-          photos.push(unescaped);
+      if (photos.length === 0) {
+        const ogImg = doc.querySelector('meta[property="og:image"]');
+        if (ogImg && ogImg.getAttribute('content')) {
+          photos.push(ogImg.getAttribute('content'));
         }
       }
 
@@ -1831,7 +1933,7 @@
         description,
         price,
         currency: 'PLN',
-        photoUrls: dedupeHighResVintedPhotos(photos),
+        photoUrls: dedupeHighResVintedPhotos(photos, blockedTokens),
         brand,
         category: '',
         size: '',
@@ -1845,6 +1947,7 @@
 
   async function collectItemRelistData(itemId) {
     const isCurrent = isItemDetailPage() && getCurrentVintedItemId() === String(itemId);
+    const blockedTokens = collectBlockedAvatarTokens();
     const merged = {
       itemId: String(itemId),
       sourceUrl: `${location.origin}/items/${itemId}`,
@@ -1871,6 +1974,13 @@
         const json = await resp.json();
         const item = (json && json.item) || json;
         if (item && typeof item === 'object') {
+          if (item.user && item.user.photo) {
+            const uTok1 = getVintedCdnPhotoToken(item.user.photo.full_size_url || '');
+            const uTok2 = getVintedCdnPhotoToken(item.user.photo.url || '');
+            if (uTok1) blockedTokens.add(uTok1);
+            if (uTok2) blockedTokens.add(uTok2);
+          }
+
           if (typeof item.title === 'string') merged.title = cleanText(item.title);
           if (typeof item.description === 'string') merged.description = item.description.trim();
 
@@ -1887,7 +1997,7 @@
             const apiPhotos = item.photos
               .map((p) => (p && (p.full_size_url || p.url || (p.high_resolution && p.high_resolution.url))) || '')
               .filter(Boolean);
-            merged.photoUrls = dedupeHighResVintedPhotos(apiPhotos);
+            merged.photoUrls = dedupeHighResVintedPhotos(apiPhotos, blockedTokens);
           }
 
           merged.brand = cleanText(
@@ -1916,9 +2026,9 @@
 
     // 2. Fill any missing fields from current page DOM or fetched item HTML
     const fallback = isCurrent
-      ? scrapeCurrentItemDomForRelist(itemId)
+      ? scrapeCurrentItemDomForRelist(itemId, blockedTokens)
       : (!merged.title || !merged.description || merged.photoUrls.length === 0)
-        ? await fetchItemHtmlFallbackForRelist(itemId)
+        ? await fetchItemHtmlFallbackForRelist(itemId, blockedTokens)
         : null;
 
     if (fallback) {
@@ -1926,7 +2036,7 @@
       if (!merged.description && fallback.description) merged.description = fallback.description;
       if (!merged.price && fallback.price) merged.price = fallback.price;
       if (merged.photoUrls.length === 0 && fallback.photoUrls.length > 0) {
-        merged.photoUrls = fallback.photoUrls;
+        merged.photoUrls = dedupeHighResVintedPhotos(fallback.photoUrls, blockedTokens);
       }
       if (!merged.brand && fallback.brand) merged.brand = fallback.brand;
       if (!merged.category && fallback.category) merged.category = fallback.category;
