@@ -21,7 +21,7 @@
   const OWN_IMG_ATTR = 'data-vinted-lens-own';
   const PRICE_BAR_ATTR = 'data-vinted-lens-price-bar';
   const MIN_PHOTO_EDGE = 88;
-  const LOGO_ICON_URL = chrome.runtime.getURL('icons/icon48.png');
+  const LOGO_ICON_URL = chrome.runtime.getURL('icons/h-mark.png');
 
   const GENERIC_BRANDS = new Set([
     'bez marki',
