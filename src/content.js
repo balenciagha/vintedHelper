@@ -10,6 +10,7 @@
     FALLBACK_PLN_RATES,
     normalizeSettings,
     normalizeQueryKey,
+    isGenericBrandName,
     simplifyQueryForPortal,
     isValidHttpUrl,
     parsePriceText,
@@ -375,7 +376,8 @@
           type: 'OPEN_GOOGLE_LENS',
           imageUrl,
           modeOverride,
-          itemPath: isItemDetailPage() ? location.pathname : ''
+          itemPath: isItemDetailPage() ? location.pathname : '',
+          hintBrand: isItemDetailPage() ? extractItemBrand() : ''
         },
         () => {
           void chrome.runtime.lastError;
@@ -614,6 +616,29 @@
     return typeof value === 'string' ? value.replace(/\s+/g, ' ').trim() : '';
   }
 
+  function extractItemBrand() {
+    const jsonLd = extractJsonLdProduct();
+    const brandSelectors = [
+      '[data-testid="item-attributes-brand"] [itemprop="name"]',
+      '[data-testid="item-attributes-brand"] a',
+      '[data-testid="item-page-summary-plugin"] a[href*="/brand/"]',
+      'main a[href*="/brand/"]',
+      '[itemprop="brand"] [itemprop="name"]',
+      '[itemprop="brand"]'
+    ];
+    for (const sel of brandSelectors) {
+      const el = document.querySelector(sel);
+      const text = cleanText(el ? el.textContent : '');
+      if (text && !isGenericBrandName(text)) {
+        return text;
+      }
+    }
+    if (jsonLd.brand && !isGenericBrandName(jsonLd.brand)) {
+      return cleanText(jsonLd.brand);
+    }
+    return '';
+  }
+
   function extractItemQuery() {
     const jsonLd = extractJsonLdProduct();
 
@@ -644,31 +669,10 @@
     }
 
     // 2. Brand from structured DOM or JSON-LD (never from broad category breadcrumbs)
-    let brand = '';
-    const brandSelectors = [
-      '[data-testid="item-attributes-brand"] [itemprop="name"]',
-      '[data-testid="item-attributes-brand"] a',
-      '[itemprop="brand"] [itemprop="name"]',
-      '[itemprop="brand"]'
-    ];
-    for (const sel of brandSelectors) {
-      const el = document.querySelector(sel);
-      const text = cleanText(el ? el.textContent : '');
-      if (text && text.length >= 2 && text.length <= 40) {
-        brand = text;
-        break;
-      }
-    }
-    if (!brand && jsonLd.brand) {
-      brand = cleanText(jsonLd.brand);
-    }
+    const brand = extractItemBrand();
 
     // Strip noisy trailing size/condition fragments like "| Rozmiar L"
     title = title.replace(/\s*\|\s*(?:rozmiar|size|stan|nowa|używana).*$/i, '').trim();
-
-    if (brand && GENERIC_BRANDS.has(brand.toLowerCase())) {
-      brand = '';
-    }
 
     if (brand && title) {
       if (title.toLowerCase().includes(brand.toLowerCase())) {
@@ -825,8 +829,12 @@
       retryBtn.classList.add('is-hidden');
     }
 
-    const allNames = [payload.bestName, ...(payload.suggestions || [])].slice(0, 5);
-    renderNameDropdown(bar, allNames, payload.bestName);
+    const vintedTitleFallback = extractItemQuery();
+    const allNames = [payload.bestName, ...(payload.suggestions || [])];
+    if (vintedTitleFallback) {
+      allNames.push(vintedTitleFallback);
+    }
+    renderNameDropdown(bar, allNames.slice(0, 6), payload.bestName);
 
     requestPriceEstimates(bar, payload.bestName, false);
   }
@@ -901,6 +909,7 @@
           type: 'AUTO_IDENTIFY_WITH_LENS',
           imageUrl: photoUrl,
           itemPath: bar.dataset.itemPath || location.pathname,
+          hintBrand: extractItemBrand(),
           force
         },
         (response) => {

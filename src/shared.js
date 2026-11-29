@@ -175,15 +175,55 @@
       : '';
   }
 
-  function buildLensUrl(imageUrl, lensLanguage = 'en') {
-    const base = `https://lens.google.com/uploadbyurl?url=${encodeURIComponent(imageUrl)}`;
+  const GENERIC_BRAND_NAMES = new Set([
+    'bez marki',
+    'no brand',
+    'noname',
+    'no name',
+    'unbranded',
+    'sans marque',
+    'ohne marke',
+    'senza marca',
+    'sin marca',
+    'inne',
+    'other',
+    'unknown',
+    'sonstiges',
+    'autre',
+    'vintage',
+    'vintage dressing',
+    'vintage clothing',
+    'retro',
+    'y2k',
+    'streetwear',
+    'archive',
+    'handmade',
+    'rękodzieło',
+    'custom',
+    'boutique',
+    'generic',
+    'marka własna'
+  ]);
+
+  function isGenericBrandName(brand) {
+    if (typeof brand !== 'string') return true;
+    const norm = brand.toLowerCase().replace(/\s+/g, ' ').trim();
+    return norm.length < 2 || norm.length > 40 || GENERIC_BRAND_NAMES.has(norm);
+  }
+
+  function buildLensUrl(imageUrl, lensLanguage = 'en', hintQuery = '') {
+    let url = `https://lens.google.com/uploadbyurl?url=${encodeURIComponent(imageUrl)}`;
+    const cleanHint = typeof hintQuery === 'string' ? hintQuery.replace(/\s+/g, ' ').trim() : '';
+    if (cleanHint && !isGenericBrandName(cleanHint)) {
+      url += `&q=${encodeURIComponent(cleanHint)}`;
+    }
     if (lensLanguage === 'en') {
-      return `${base}&hl=en&gl=us`;
+      return `${url}&hl=en&gl=us`;
     }
     if (lensLanguage === 'pl') {
-      return `${base}&hl=pl&gl=pl`;
+      return `${url}&hl=pl&gl=pl`;
     }
-    return base;
+    return url;
   }
 
   const RESALE_STOP_WORDS = new Set([
@@ -490,6 +530,7 @@
     VINTED_URL_PATTERNS,
     normalizeSettings,
     normalizeQueryKey,
+    isGenericBrandName,
     buildLensUrl,
     buildPortalUrl,
     simplifyQueryForPortal,

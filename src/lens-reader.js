@@ -19,9 +19,12 @@
 
   const BANNER_ID = 'vinted-lens-detect-banner';
   const PAGE_START_TS = Date.now();
+  const { isGenericBrandName } = window.VintedLensShared || {};
   let scanTimer = null;
   let lastReportedBest = '';
   let dismissed = false;
+  let sessionHintBrand = '';
+  let sessionResolved = false;
 
   const TRUSTED_ENGLISH_DOMAINS = [
     'stockx.com',
@@ -58,10 +61,87 @@
     /\s*[\|\-–—•·:]\s*(?:grailed|ebay|stockx|goat|depop|poshmark|mercari|vestiaire(?:\s+collective)?|farfetch|ssense|end\.?|amazon(?:\.[a-z.]+)?|vinted(?:\.[a-z.]+)?|etsy|zalando(?:\.[a-z.]+)?|lyst|kicks\s*crew|flight\s*club|stadium\s*goods|modesens|the\s*realreal|therealreal|carousell|allegro|olx|shopify|instagram|pinterest|tiktok|reddit|facebook|youtube|google).*$/i;
 
   const NOISE_TRAILING_RE =
-    /\s*[\|\-–—]\s*(?:size\s+\S+|sz\s+\S+|rozmiar\s+\S+|nwt|bnwt|nwot|used|pre-?owned|authentic|free\s+shipping|buy\s+now|men'?s|women'?s).*$/i;
+    /\s*[\|\-–—]\s*(?:size\s+\S+|sz\s+\S+|rozmiar\s+\S+|nwt|bnwt|nwot|used|pre-?owned|authentic|free\s+shipping|buy\s+now|men'?s|women'?s|(?:black|white|grey|gray|brown|beige|red|blue|green|pink|navy|silver|gold|multi)\s+(?:hats?|bags?|shoes?|boots?|sneakers?|jackets?|coats?|tops?|shirts?|pants?|jeans?|dresses?|skirts?|sweaters?|hoodies?|clothing|accessories|jewelry|belts?|caps?|beanies?)).*$/i;
 
   const NOISE_WORDS_RE =
     /\b(?:bnwt|nwt|nwot|vnds|deadstock|100%\s*authentic|authentic|pre-?owned|brand\s+new|free\s+shipping|fast\s+shipping|mens?\s+size\s+\S+|size\s+(?:xxs|xs|s|m|l|xl|xxl|xxxl|\d{1,2}(?:\.\d)?)|sz\s+(?:xxs|xs|s|m|l|xl|xxl|\d{1,2}(?:\.\d)?))\b/gi;
+
+  const KNOWN_FASHION_BRANDS = [
+    'gucci', 'prada', 'balenciaga', 'louis vuitton', 'dior', 'christian dior', 'chanel',
+    'fendi', 'burberry', 'versace', 'saint laurent', 'yves saint laurent', 'ysl',
+    'bottega veneta', 'celine', 'loewe', 'miu miu', 'valentino', 'givenchy', 'hermes',
+    'hermès', 'goyard', 'moncler', 'alexander mcqueen', 'rick owens', 'maison margiela',
+    'acne studios', 'off-white', 'off white', 'palm angels', 'vetements', 'chrome hearts',
+    'stone island', 'cp company', 'c.p. company', 'ami paris', 'jacquemus', 'isabel marant',
+    'kenzo', 'moschino', 'dolce gabbana', 'dolce & gabbana', 'arman', 'emporio armani',
+    'giorgio armani', 'furla', 'coach', 'michael kors', 'kate spade', 'tory burch',
+    'marc jacobs', 'vivienne westwood', 'comme des garcons', 'comme des garçons',
+    'yohji yamamoto', 'issey miyake', 'undercover', 'number nine', 'kapital', 'visvim',
+    'supreme', 'palace', 'bape', 'a bathing ape', 'stussy', 'stüssy', 'kith', 'corteiz',
+    'trapstar', 'corteiz', 'fear of god', 'essentials', 'rhude', 'amiri', 'gallery dept',
+    'represent', 'misbhv', 'diesel', 'true religion', 'evisu', 'ed hardy', 'affliction',
+    'carhartt', 'carhartt wip', 'dickies', 'the north face', 'north face', 'patagonia',
+    'arc\'teryx', 'arcteryx', 'salomon', 'columbia', 'helly hansen', 'napapijri',
+    'nike', 'jordan', 'air jordan', 'adidas', 'new balance', 'asics', 'puma', 'reebok',
+    'vans', 'converse', 'timberland', 'dr. martens', 'dr martens', 'doc martens', 'ugg',
+    'birkenstock', 'crocs', 'lacoste', 'ralph lauren', 'polo ralph lauren', 'tommy hilfiger',
+    'calvin klein', 'hugo boss', 'boss', 'fred perry', 'barbour', 'gant', 'levi\'s', 'levis',
+    'wrangler', 'lee', 'guess', 'g-star', 'replay', 'superdry', 'hollister', 'abercrombie',
+    'champion', 'fila', 'kappa', 'umbro', 'ellesse', 'kangol', 'new era', 'brixton',
+    'zara', 'h&m', 'bershka', 'pull&bear', 'pull & bear', 'stradivarius', 'mango',
+    'massimo dutti', 'cos', 'arket', 'uniqlo', 'asos', 'shein', 'boohoo', 'prettylittlething',
+    'urban outfitters', 'topshop', 'river island', 'primark', 'reserved', 'cropp', 'house',
+    'sinsay', 'mohito', 'medicine', '4f', 'c&a', 'forever 21', 'gap', 'old navy', 'banana republic',
+    'all saints', 'allsaints', 'sandro', 'maje', 'zadig & voltaire', 'zadig et voltaire',
+    'the kooples', 'jw anderson', 'our legacy', 'stella mccartney', 'chloe', 'chloé',
+    'ferragamo', 'salvatore ferragamo', 'tod\'s', 'tods', 'jimmy choo', 'christian louboutin',
+    'manolo blahnik', 'golden goose', 'autry', 'veja', 'on running', 'hoka', 'merrell',
+    'ruslan baginskiy', 'ganni', 'courreges', 'courrèges', 'coperni', 'marine serre',
+    'mugler', 'dries van noten', 'ann demeulemeester', 'raf simons', 'helmut lang',
+    'jean paul gaultier', 'roberto cavalli', 'just cavalli', 'dsquared2', 'philipp plein',
+    'karl lagerfeld', 'dkny', 'armani exchange', 'pinko', 'liu jo', 'twin set', 'patrizia pepe'
+  ];
+
+  function escapeRegex(str) {
+    return str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  }
+
+  function brandMatchesText(text, brand) {
+    if (!text || !brand) return false;
+    const re = new RegExp(`(?:^|[^a-z0-9])${escapeRegex(brand.toLowerCase())}(?:$|[^a-z0-9])`, 'i');
+    return re.test(text);
+  }
+
+  function findConflictingBrand(text, hintBrand) {
+    if (!text || !hintBrand) return '';
+    const hintLower = hintBrand.toLowerCase().trim();
+    for (const known of KNOWN_FASHION_BRANDS) {
+      if (known === hintLower || hintLower.includes(known) || known.includes(hintLower)) {
+        continue;
+      }
+      if (brandMatchesText(text, known)) {
+        return known;
+      }
+    }
+    return '';
+  }
+
+  function applyBrandCorrection(title, hintBrand) {
+    if (!title || !hintBrand) return title;
+    if (brandMatchesText(title, hintBrand)) return title;
+
+    let corrected = title;
+    const conflicting = findConflictingBrand(corrected, hintBrand);
+    if (conflicting) {
+      const stripRe = new RegExp(`(?:^|\\b)${escapeRegex(conflicting)}\\b\\s*['’]?s?\\s*[-–—:,|]*\\s*`, 'ig');
+      corrected = corrected.replace(stripRe, ' ').replace(/\s+/g, ' ').trim();
+    }
+    corrected = corrected.replace(/^[\s\-–—:,|]+|[\s\-–—:,|]+$/g, '').trim();
+    if (!corrected || corrected.length < 3) {
+      return `${hintBrand} ${title}`.trim();
+    }
+    return `${hintBrand} ${corrected}`.trim();
+  }
 
   const POLISH_WORDS_RE =
     /[ąćęłńóśźżĄĆĘŁŃÓŚŹŻ]|\b(?:koszulka|bluza|spodnie|kurtka|buty|sukienka|sweter|czapka|torebka|rozmiar|używan[aey]|now[aey]|męsk[aie]|damsk[aie]|z\s+nadrukiem)\b/i;
@@ -84,6 +164,7 @@
     text = text.replace(SITE_SUFFIX_RE, '').trim();
     text = text.replace(NOISE_TRAILING_RE, '').trim();
     text = text.replace(NOISE_WORDS_RE, ' ');
+    text = text.replace(/\s*(?:\.{3}|…)\s*$/, '').trim();
     text = text.replace(/\(\s*\)|\[\s*\]/g, ' ');
     text = text.replace(/\s*[\|\-–—•·:,]+\s*$/, '').replace(/^\s*[\|\-–—•·:,]+\s*/, '');
     text = text.replace(/\s+/g, ' ').trim();
@@ -248,10 +329,20 @@
     return candidates;
   }
 
+  function getEffectiveHintBrand() {
+    const raw = sessionHintBrand || (params.get('q') || '').trim();
+    if (!raw || (typeof isGenericBrandName === 'function' && isGenericBrandName(raw))) {
+      return '';
+    }
+    return raw;
+  }
+
   function rankLensCandidates(candidates) {
     if (!candidates || candidates.length === 0) {
       return { bestName: '', suggestions: [] };
     }
+
+    const hintBrand = getEffectiveHintBrand();
 
     // Build token frequency across all candidates to reward consensus product names
     const tokenFreq = new Map();
@@ -276,6 +367,15 @@
         score -= 40;
       } else {
         score += 15;
+      }
+
+      // Brand-aware ranking using the real brand from the Vinted listing
+      if (hintBrand) {
+        if (brandMatchesText(item.title, hintBrand)) {
+          score += 75;
+        } else if (findConflictingBrand(item.title, hintBrand)) {
+          score -= 60;
+        }
       }
 
       // Trusted fashion / sneaker resale & retail domains
@@ -308,17 +408,17 @@
 
     scored.sort((a, b) => b.score - a.score);
 
-    const bestName = scored[0] ? scored[0].title : '';
     const suggestions = [];
     for (const item of scored) {
       if (suggestions.length >= 4) break;
-      // Avoid near-duplicate suggestions
-      const norm = item.title.toLowerCase();
-      if (!suggestions.some((s) => s.toLowerCase() === norm)) {
-        suggestions.push(item.title);
+      const title = hintBrand ? applyBrandCorrection(item.title, hintBrand) : item.title;
+      const norm = title.toLowerCase();
+      if (title && !suggestions.some((s) => s.toLowerCase() === norm)) {
+        suggestions.push(title);
       }
     }
 
+    const bestName = suggestions[0] || '';
     return { bestName, suggestions };
   }
 
@@ -374,6 +474,10 @@
   function runScan() {
     scanTimer = null;
 
+    if (!sessionResolved) {
+      return;
+    }
+
     const candidates = collectLensCandidates();
     if (candidates.length === 0) {
       return;
@@ -416,15 +520,32 @@
     scanTimer = setTimeout(runScan, delay);
   }
 
-  scheduleScan(500);
-  setTimeout(() => scheduleScan(0), 1500);
-  setTimeout(() => scheduleScan(0), 3200);
+  function startScanning() {
+    if (sessionResolved) return;
+    sessionResolved = true;
 
-  const observer = new MutationObserver(() => {
-    scheduleScan(550);
-  });
-  observer.observe(document.documentElement, {
-    childList: true,
-    subtree: true
-  });
+    scheduleScan(500);
+    setTimeout(() => scheduleScan(0), 1500);
+    setTimeout(() => scheduleScan(0), 3200);
+
+    const observer = new MutationObserver(() => {
+      scheduleScan(550);
+    });
+    observer.observe(document.documentElement, {
+      childList: true,
+      subtree: true
+    });
+  }
+
+  try {
+    chrome.runtime.sendMessage({ type: 'GET_LENS_IDENTIFY_SESSION' }, (resp) => {
+      void chrome.runtime.lastError;
+      if (resp && resp.ok && resp.session && typeof resp.session.hintBrand === 'string') {
+        sessionHintBrand = resp.session.hintBrand.trim();
+      }
+      startScanning();
+    });
+  } catch {
+    startScanning();
+  }
 })();

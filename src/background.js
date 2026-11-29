@@ -241,7 +241,14 @@ async function cancelPreviousAutoIdentifyForTab(sourceTabId) {
   }
 }
 
-async function handleAutoIdentifyWithLens(imageUrl, itemPath, sourceTabId, sourceWindowId, force = false) {
+async function handleAutoIdentifyWithLens(
+  imageUrl,
+  itemPath,
+  sourceTabId,
+  sourceWindowId,
+  force = false,
+  hintBrand = ''
+) {
   if (!isValidHttpUrl(imageUrl) || !itemPath || typeof sourceTabId !== 'number') {
     return { ok: false };
   }
@@ -261,7 +268,8 @@ async function handleAutoIdentifyWithLens(imageUrl, itemPath, sourceTabId, sourc
   await registerVintedTab(sourceTabId);
   await cancelPreviousAutoIdentifyForTab(sourceTabId);
 
-  const lensUrl = buildLensUrl(imageUrl, settings.lensLanguage);
+  const cleanBrand = typeof hintBrand === 'string' ? hintBrand.trim() : '';
+  const lensUrl = buildLensUrl(imageUrl, settings.lensLanguage, cleanBrand);
   try {
     const bgTab = await chrome.tabs.create({
       url: lensUrl,
@@ -276,6 +284,7 @@ async function handleAutoIdentifyWithLens(imageUrl, itemPath, sourceTabId, sourc
     await registerLensIdentifySession(bgTabId, {
       sourceTabId,
       itemPath,
+      hintBrand: cleanBrand,
       autoCloseOnDetect: true
     });
 
@@ -1007,11 +1016,13 @@ async function openGoogleLens(imageUrl, options = {}) {
     return { ok: false, error: 'Nieprawidłowy adres URL zdjęcia.' };
   }
   const settings = await getSettings();
-  const result = await openLookupUrl(buildLensUrl(imageUrl, settings.lensLanguage), options);
+  const cleanBrand = typeof options.hintBrand === 'string' ? options.hintBrand.trim() : '';
+  const result = await openLookupUrl(buildLensUrl(imageUrl, settings.lensLanguage, cleanBrand), options);
   if (result.ok && typeof result.openedTabId === 'number' && typeof options.tabId === 'number') {
     await registerLensIdentifySession(result.openedTabId, {
       sourceTabId: options.tabId,
-      itemPath: options.itemPath || ''
+      itemPath: options.itemPath || '',
+      hintBrand: cleanBrand
     });
   }
   return result;
@@ -1227,11 +1238,19 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     openGoogleLens(message.imageUrl, {
       modeOverride: message.modeOverride,
       itemPath: message.itemPath,
+      hintBrand: message.hintBrand,
       tabId: sender && sender.tab ? sender.tab.id : undefined,
       windowId: sender && sender.tab ? sender.tab.windowId : undefined,
       tabIndex: sender && sender.tab ? sender.tab.index : undefined
     })
       .then((result) => sendResponse(result))
+      .catch((err) => sendResponse({ ok: false, error: String(err) }));
+    return true;
+  }
+
+  if (message.type === 'GET_LENS_IDENTIFY_SESSION') {
+    getLensIdentifySession(sender && sender.tab ? sender.tab.id : undefined)
+      .then((session) => sendResponse({ ok: true, session }))
       .catch((err) => sendResponse({ ok: false, error: String(err) }));
     return true;
   }
@@ -1249,7 +1268,8 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       message.itemPath,
       sender && sender.tab ? sender.tab.id : undefined,
       sender && sender.tab ? sender.tab.windowId : undefined,
-      Boolean(message.force)
+      Boolean(message.force),
+      message.hintBrand || ''
     )
       .then((result) => sendResponse(result))
       .catch((err) => sendResponse({ ok: false, error: String(err) }));
