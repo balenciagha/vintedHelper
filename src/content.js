@@ -2266,21 +2266,54 @@
       return false;
     }
     const strVal = String(value);
-    const proto =
-      el.tagName === 'TEXTAREA'
-        ? HTMLTextAreaElement.prototype
-        : HTMLInputElement.prototype;
-    const setter = Object.getOwnPropertyDescriptor(proto, 'value');
-    const lastValue = el.value;
-    if (setter && typeof setter.set === 'function') {
-      setter.set.call(el, strVal);
-    } else {
-      el.value = strVal;
+
+    // 1. Prefer native browser text insertion (execCommand 'insertText') so React 18 & masked
+    //    inputs (like Vinted's Price field) receive real beforeinput/InputEvent just like typing.
+    let applied = false;
+    try {
+      el.focus();
+      if (typeof el.select === 'function') {
+        el.select();
+      }
+      if (typeof document.execCommand === 'function') {
+        applied = Boolean(document.execCommand('insertText', false, strVal));
+      }
+    } catch {
+      applied = false;
     }
-    if (el._valueTracker) {
-      el._valueTracker.setValue(lastValue);
+
+    // 2. Fallback to native prototype value setter + InputEvent if execCommand was blocked/noop
+    const currentNorm = String(el.value || '').replace(/\s+/g, '');
+    const targetNorm = strVal.replace(/\s+/g, '');
+    if (!applied || !currentNorm || (!currentNorm.includes(targetNorm) && !currentNorm.includes(targetNorm.replace('.', ',')))) {
+      const proto =
+        el.tagName === 'TEXTAREA'
+          ? HTMLTextAreaElement.prototype
+          : HTMLInputElement.prototype;
+      const setter = Object.getOwnPropertyDescriptor(proto, 'value');
+      const lastValue = el.value;
+      if (setter && typeof setter.set === 'function') {
+        setter.set.call(el, strVal);
+      } else {
+        el.value = strVal;
+      }
+      if (el._valueTracker) {
+        el._valueTracker.setValue(lastValue === strVal ? '' : lastValue);
+      }
+      try {
+        el.dispatchEvent(
+          new InputEvent('input', {
+            bubbles: true,
+            cancelable: true,
+            inputType: 'insertText',
+            data: strVal
+          })
+        );
+      } catch {
+        el.dispatchEvent(new Event('input', { bubbles: true }));
+      }
     }
-    el.dispatchEvent(new Event('input', { bubbles: true }));
+
     el.dispatchEvent(new Event('change', { bubbles: true }));
     if (shouldBlur) {
       el.dispatchEvent(new Event('blur', { bubbles: true }));
