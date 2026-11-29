@@ -383,6 +383,28 @@
     }
   }
 
+  function isInsidePhotoLightbox(img, host) {
+    const el = img || host;
+    if (!el) {
+      return false;
+    }
+    if (
+      el.closest(
+        '[role="dialog"], [aria-modal="true"], [class*="lightbox" i], [data-testid*="lightbox" i], [class*="modal" i], [data-testid*="modal" i], [class*="fullscreen" i]'
+      )
+    ) {
+      return true;
+    }
+    let node = el.parentElement;
+    while (node && node !== document.body && node !== document.documentElement) {
+      if (window.getComputedStyle(node).position === 'fixed') {
+        return true;
+      }
+      node = node.parentElement;
+    }
+    return false;
+  }
+
   function createLensButton(img, host, context) {
     const insideInteractive = Boolean(host.closest('button, a'));
     const btn = document.createElement(insideInteractive ? 'span' : 'button');
@@ -394,7 +416,8 @@
       btn.setAttribute('tabindex', '0');
     }
 
-    btn.className = `vinted-lens-btn vinted-lens-btn--${context}`;
+    const inLightbox = isInsidePhotoLightbox(img, host);
+    btn.className = `vinted-lens-btn vinted-lens-btn--${context}${inLightbox ? ' vinted-lens-btn--lightbox' : ''}`;
     btn.setAttribute(BTN_ATTR, '1');
     btn.setAttribute('aria-label', 'Szukaj w Google Lens');
     btn.title = 'Szukaj w Google Lens (Ctrl+klik: karta w tle, Shift+klik: nowa karta)';
