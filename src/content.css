@@ -66,15 +66,16 @@
   padding: 4px;
 }
 
-/* In zoomed photo lightboxes/modals, move button to top-left so it never covers Vinted's close (×) button */
+/* In zoomed photo lightboxes/modals, place button past the left prev-arrow strip so it's clickable and never covers × or < */
 .vinted-lens-btn--lightbox,
 [role="dialog"] .vinted-lens-btn,
 [aria-modal="true"] .vinted-lens-btn,
 [class*="lightbox" i] .vinted-lens-btn,
 [class*="modal" i] .vinted-lens-btn {
   top: 12px;
-  left: 12px;
+  left: 66px;
   right: auto;
+  z-index: 50;
 }
 
 .vinted-lens-btn__logo {
