@@ -7,7 +7,7 @@
   top: 8px;
   right: 8px;
   left: auto;
-  z-index: 25;
+  z-index: 15;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -84,6 +84,22 @@ html.vinted-lens--hover-only [data-vinted-lens-host="1"]:hover > .vinted-lens-bt
 html.vinted-lens--hover-only .vinted-lens-btn:hover,
 html.vinted-lens--hover-only .vinted-lens-btn:focus-visible {
   opacity: 1;
+}
+
+/* Ensure Vinted gallery/carousel/lightbox prev, next & close buttons always stay clickable above photos */
+[class*="carousel" i] button:not([data-vinted-lens-btn="1"]):not(:has(img)),
+[class*="carousel" i] [role="button"]:not([data-vinted-lens-btn="1"]):not(:has(img)),
+[class*="gallery" i] button:not([data-vinted-lens-btn="1"]):not(:has(img)),
+[class*="gallery" i] [role="button"]:not([data-vinted-lens-btn="1"]):not(:has(img)),
+[class*="lightbox" i] button:not([data-vinted-lens-btn="1"]):not(:has(img)),
+[class*="lightbox" i] [role="button"]:not([data-vinted-lens-btn="1"]):not(:has(img)),
+[class*="item-photo" i] button:not([data-vinted-lens-btn="1"]):not(:has(img)),
+[data-testid*="carousel" i] button:not([data-vinted-lens-btn="1"]):not(:has(img)),
+[data-testid*="gallery" i] button:not([data-vinted-lens-btn="1"]):not(:has(img)),
+[data-testid*="item-photo" i] button:not([data-vinted-lens-btn="1"]):not(:has(img)),
+[role="dialog"] button:not([data-vinted-lens-btn="1"]):not(:has(img)),
+[role="dialog"] [role="button"]:not([data-vinted-lens-btn="1"]):not(:has(img)) {
+  z-index: 40 !important;
 }
 
 /* Disabled mode */

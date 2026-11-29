@@ -233,7 +233,42 @@
       return false;
     }
 
+    // Do not cover small gallery thumbnails (keeps thumbnail switching effortless)
+    if (context === 'gallery') {
+      if (rect.width < 130 || rect.height < 130) {
+        return false;
+      }
+      if (img.closest('[class*="thumb" i], [data-testid*="thumb" i]')) {
+        return false;
+      }
+    }
+
     return true;
+  }
+
+  function hasOtherProductImagesOrNavControls(container) {
+    if (!container) {
+      return false;
+    }
+    const imgs = container.querySelectorAll(`img:not([${OWN_IMG_ATTR}="1"])`);
+    if (imgs.length > 1) {
+      return true;
+    }
+    // Never hijack a carousel/gallery container that owns prev/next arrow buttons
+    const navButtons = container.querySelectorAll(
+      `button:not([${BTN_ATTR}="1"])`
+    );
+    for (const btn of navButtons) {
+      if (!btn.querySelector(`img:not([${OWN_IMG_ATTR}="1"])`)) {
+        // Ignore Vinted's favourite heart button on feed cards
+        const isFav =
+          btn.matches('[data-testid*="favourite" i], [class*="favourite" i], [aria-label*="ulubion" i], [aria-label*="favourite" i], [aria-label*="favorite" i]');
+        if (!isFav) {
+          return true;
+        }
+      }
+    }
+    return false;
   }
 
   function findHostContainer(img, context) {
@@ -245,12 +280,12 @@
       const imageContainer = img.closest(
         '.new-item-box__image, .new-item-box__image-container, [data-testid*="image-container" i]'
       );
-      if (imageContainer) {
+      if (imageContainer && !hasOtherProductImagesOrNavControls(imageContainer)) {
         return imageContainer;
       }
     }
 
-    // Walk up a few levels to find the tightest non-interactive photo wrapper
+    // Walk up a few levels to find the tightest single-photo wrapper without touching carousel containers
     let candidate = img.parentElement;
     if (candidate && candidate.tagName === 'PICTURE') {
       candidate = candidate.parentElement;
@@ -263,6 +298,11 @@
         candidate = candidate.parentElement;
         continue;
       }
+
+      if (hasOtherProductImagesOrNavControls(candidate)) {
+        break;
+      }
+
       const rect = candidate.getBoundingClientRect();
       const fitsTightly =
         Math.abs(rect.width - imgRect.width) <= 24 &&
@@ -270,7 +310,7 @@
 
       if (tag === 'BUTTON' || tag === 'A') {
         const parent = candidate.parentElement;
-        if (parent) {
+        if (parent && !hasOtherProductImagesOrNavControls(parent)) {
           const pRect = parent.getBoundingClientRect();
           const parentFits =
             Math.abs(pRect.width - imgRect.width) <= 28 &&
@@ -285,8 +325,7 @@
 
       if (fitsTightly) {
         best = candidate;
-        // If this container already holds an overlay <a>, stop here so we are sibling to it
-        if (candidate.querySelector(':scope > a[href*="/items/"]')) {
+        if (context === 'feed' && candidate.querySelector(':scope > a[href*="/items/"]')) {
           return candidate;
         }
       } else {
@@ -294,6 +333,12 @@
       }
 
       candidate = candidate.parentElement;
+    }
+
+    if (best && hasOtherProductImagesOrNavControls(best)) {
+      return img.parentElement && img.parentElement.tagName !== 'PICTURE'
+        ? img.parentElement
+        : null;
     }
 
     return best;
