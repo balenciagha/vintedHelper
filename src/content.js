@@ -1802,13 +1802,30 @@
     const brand = getAttrText('brand') || jsonLd.brand || '';
     const size = getAttrText('size');
     const condition = getAttrText('status');
-    const color = getAttrText('color');
+    const colorRaw = getAttrText('color');
+    const materialRaw = getAttrText('material');
 
-    let category = '';
-    const crumbs = Array.from(document.querySelectorAll('nav[aria-label*="breadcrumb" i] a, [itemtype*="BreadcrumbList"] [itemprop="name"]'));
-    if (crumbs.length > 0) {
-      category = cleanText(crumbs[crumbs.length - 1].textContent || '');
+    const colors = colorRaw
+      ? colorRaw.split(/[,/•]+/).map((c) => cleanText(c)).filter(Boolean)
+      : [];
+    const materials = materialRaw
+      ? materialRaw.split(/[,/•]+/).map((m) => cleanText(m)).filter(Boolean)
+      : [];
+
+    const categoryPath = [];
+    const crumbs = Array.from(
+      document.querySelectorAll(
+        'nav[aria-label*="breadcrumb" i] a, [itemtype*="BreadcrumbList"] [itemprop="name"], [data-testid*="breadcrumb" i] a'
+      )
+    );
+    for (const c of crumbs) {
+      const txt = cleanText(c.textContent || '');
+      if (!txt || /^(?:strona główna|home|vinted)$/i.test(txt)) continue;
+      if (!categoryPath.includes(txt)) {
+        categoryPath.push(txt);
+      }
     }
+    const category = categoryPath.length > 0 ? categoryPath[categoryPath.length - 1] : '';
 
     return {
       itemId,
@@ -1820,9 +1837,11 @@
       photoUrls: findStrictItemGalleryPhotos(blockedTokens),
       brand,
       category,
+      categoryPath,
       size,
       condition,
-      colors: color ? [color] : []
+      colors,
+      materials
     };
   }
 
@@ -1926,6 +1945,51 @@
         }
       }
 
+      const getDocAttr = (testIdPart) => {
+        const el = doc.querySelector(
+          `[data-testid="item-attributes-${testIdPart}"] [itemprop="name"], [data-testid="item-attributes-${testIdPart}"] a, [data-testid="item-attributes-${testIdPart}"]`
+        );
+        if (!el) return '';
+        const raw = cleanText(el.textContent || '');
+        return raw
+          .replace(/^(?:marka|brand|rozmiar|size|stan|condition|kolor|color|tworzywo|materiał|material)\s*:?\s*/i, '')
+          .trim();
+      };
+
+      const normalizedHtml = html.replace(/\\"/g, '"');
+      const matchJsonField = (fieldName) => {
+        const re = new RegExp(`"${fieldName}"\\s*:\\s*"([^"\\\\]{1,80})"`);
+        const m = normalizedHtml.match(re);
+        return m ? cleanText(m[1]) : '';
+      };
+
+      if (!brand) brand = getDocAttr('brand') || matchJsonField('brand_title');
+      const size = getDocAttr('size') || matchJsonField('size_title');
+      const condition = getDocAttr('status') || matchJsonField('status');
+      const colorText = getDocAttr('color');
+      const colors = colorText
+        ? colorText.split(/[,/•]+/).map((c) => cleanText(c)).filter(Boolean)
+        : [matchJsonField('color1'), matchJsonField('color2')].filter(Boolean);
+      const materialText = getDocAttr('material');
+      const materials = materialText
+        ? materialText.split(/[,/•]+/).map((m) => cleanText(m)).filter(Boolean)
+        : [];
+
+      const categoryPath = [];
+      const docCrumbs = Array.from(
+        doc.querySelectorAll(
+          'nav[aria-label*="breadcrumb" i] a, [itemtype*="BreadcrumbList"] [itemprop="name"], [data-testid*="breadcrumb" i] a'
+        )
+      );
+      for (const c of docCrumbs) {
+        const txt = cleanText(c.textContent || '');
+        if (!txt || /^(?:strona główna|home|vinted)$/i.test(txt)) continue;
+        if (!categoryPath.includes(txt)) categoryPath.push(txt);
+      }
+      const category =
+        (categoryPath.length > 0 ? categoryPath[categoryPath.length - 1] : '') ||
+        matchJsonField('catalog_title');
+
       return {
         itemId,
         sourceUrl: `${location.origin}/items/${itemId}`,
@@ -1935,10 +1999,12 @@
         currency: 'PLN',
         photoUrls: dedupeHighResVintedPhotos(photos, blockedTokens),
         brand,
-        category: '',
-        size: '',
-        condition: '',
-        colors: []
+        category,
+        categoryPath,
+        size,
+        condition,
+        colors,
+        materials
       };
     } catch {
       return null;
@@ -1958,9 +2024,11 @@
       photoUrls: [],
       brand: '',
       category: '',
+      categoryPath: [],
       size: '',
       condition: '',
-      colors: []
+      colors: [],
+      materials: []
     };
 
     // 1. Same-origin Vinted item API (most complete: description, all full-res photos, attributes)
@@ -2025,9 +2093,17 @@
     }
 
     // 2. Fill any missing fields from current page DOM or fetched item HTML
+    const needsFallback =
+      !merged.title ||
+      !merged.description ||
+      merged.photoUrls.length === 0 ||
+      !merged.size ||
+      !merged.condition ||
+      merged.colors.length === 0 ||
+      merged.categoryPath.length === 0;
     const fallback = isCurrent
       ? scrapeCurrentItemDomForRelist(itemId, blockedTokens)
-      : (!merged.title || !merged.description || merged.photoUrls.length === 0)
+      : needsFallback
         ? await fetchItemHtmlFallbackForRelist(itemId, blockedTokens)
         : null;
 
@@ -2040,9 +2116,17 @@
       }
       if (!merged.brand && fallback.brand) merged.brand = fallback.brand;
       if (!merged.category && fallback.category) merged.category = fallback.category;
+      if (merged.categoryPath.length === 0 && Array.isArray(fallback.categoryPath) && fallback.categoryPath.length > 0) {
+        merged.categoryPath = fallback.categoryPath;
+      }
       if (!merged.size && fallback.size) merged.size = fallback.size;
       if (!merged.condition && fallback.condition) merged.condition = fallback.condition;
-      if (merged.colors.length === 0 && fallback.colors.length > 0) merged.colors = fallback.colors;
+      if (merged.colors.length === 0 && Array.isArray(fallback.colors) && fallback.colors.length > 0) {
+        merged.colors = fallback.colors;
+      }
+      if (merged.materials.length === 0 && Array.isArray(fallback.materials) && fallback.materials.length > 0) {
+        merged.materials = fallback.materials;
+      }
     }
 
     return merged;
@@ -2252,6 +2336,9 @@
     if (Array.isArray(draft.colors) && draft.colors.length > 0) {
       paramRows.push(['Kolor', draft.colors.join(', ')]);
     }
+    if (Array.isArray(draft.materials) && draft.materials.length > 0) {
+      paramRows.push(['Tworzywo', draft.materials.join(', ')]);
+    }
 
     const totalPhotos = Array.isArray(draft.photoUrls) ? draft.photoUrls.length : 0;
     const photoStatusLabel =
@@ -2267,6 +2354,21 @@
       { ok: statusState.descFilled, label: 'Opis' },
       { ok: statusState.priceFilled, label: draft.price ? `Cena (${draft.price})` : 'Cena' }
     ];
+    if (draft.category || (draft.categoryPath && draft.categoryPath.length > 0)) {
+      checkItems.push({ ok: Boolean(statusState.categoryFilled), label: 'Kategoria' });
+    }
+    if (draft.brand) {
+      checkItems.push({ ok: Boolean(statusState.brandFilled), label: 'Marka' });
+    }
+    if (draft.size) {
+      checkItems.push({ ok: Boolean(statusState.sizeFilled), label: 'Rozmiar' });
+    }
+    if (draft.condition) {
+      checkItems.push({ ok: Boolean(statusState.conditionFilled), label: 'Stan' });
+    }
+    if (Array.isArray(draft.colors) && draft.colors.length > 0) {
+      checkItems.push({ ok: Boolean(statusState.colorFilled), label: 'Kolor' });
+    }
 
     const checksHtml = checkItems
       .map(
@@ -2316,12 +2418,294 @@
     }
   }
 
+  function sleepMs(ms) {
+    return new Promise((r) => setTimeout(r, ms));
+  }
+
+  function isElementVisible(el) {
+    if (!el || !el.isConnected) return false;
+    const rect = el.getBoundingClientRect();
+    return rect.width > 0 && rect.height > 0;
+  }
+
+  function findRelistFormInput(selectors, placeholderPatterns) {
+    for (const sel of selectors) {
+      const el = document.querySelector(sel);
+      if (isElementVisible(el)) return el;
+    }
+    const inputs = Array.from(document.querySelectorAll('main input, form input'));
+    for (const input of inputs) {
+      if (input.type === 'hidden' || input.type === 'file' || !isElementVisible(input)) continue;
+      const ph = (input.getAttribute('placeholder') || '').toLowerCase();
+      const aria = (input.getAttribute('aria-label') || '').toLowerCase();
+      const id = (input.id || '').toLowerCase();
+      const name = (input.name || '').toLowerCase();
+      for (const re of placeholderPatterns) {
+        if (re.test(ph) || re.test(aria) || re.test(id) || re.test(name)) {
+          return input;
+        }
+      }
+    }
+    return null;
+  }
+
+  function findOpenDropdownScope(inputEl) {
+    if (inputEl) {
+      const wrapper = inputEl.closest(
+        '[class*="InputDropdown" i], [class*="dropdown" i], [data-testid*="dropdown" i], [class*="Select" i]'
+      );
+      if (wrapper) {
+        const localMenus = wrapper.querySelectorAll(
+          '[role="listbox"], [role="menu"], [class*="menu" i], [class*="list" i], ul'
+        );
+        for (const menu of localMenus) {
+          if (isElementVisible(menu) && menu.querySelector('li, button, [role="option"], [role="button"], label, [class*="Cell" i]')) {
+            return menu;
+          }
+        }
+      }
+    }
+
+    const globalMenus = document.querySelectorAll(
+      '[role="listbox"], [role="menu"], [class*="InputDropdown__menu" i], [class*="Dropdown__menu" i], [class*="Popper" i]'
+    );
+    for (const menu of globalMenus) {
+      if (isElementVisible(menu) && !menu.closest(`[${RELIST_UI_ATTR}="1"]`)) {
+        return menu;
+      }
+    }
+    return null;
+  }
+
+  function findMatchingDropdownOption(scope, targetText, allowSizePrefix = false) {
+    if (!scope || !targetText) return null;
+    const target = cleanText(targetText).toLowerCase();
+    if (!target) return null;
+
+    const candidates = Array.from(
+      scope.querySelectorAll(
+        '[role="option"], [role="menuitem"], [role="button"], li, label, button, [class*="Cell__cell" i]'
+      )
+    ).filter((el) => isElementVisible(el) && !el.closest(`[${RELIST_UI_ATTR}="1"]`));
+
+    let exactMatch = null;
+    let titleMatch = null;
+    let prefixMatch = null;
+
+    for (const el of candidates) {
+      // Skip wrapper nodes that contain many option items
+      if (el.querySelectorAll('li, [role="option"]').length > 1) continue;
+
+      const fullText = cleanText(el.textContent || '').toLowerCase();
+      if (!fullText || fullText.length > 180) continue;
+
+      if (fullText === target) {
+        exactMatch = el;
+        break;
+      }
+
+      const titleChild = el.querySelector(
+        '[class*="Cell__title" i], [class*="title" i], h3, h4, strong, span'
+      );
+      const firstText = cleanText(titleChild ? titleChild.textContent : '').toLowerCase();
+      if (!titleMatch && firstText === target) {
+        titleMatch = el;
+      }
+
+      if (allowSizePrefix && !prefixMatch) {
+        const firstToken = (firstText || fullText).split(/\s*\/\s*|\s*\(/)[0].trim();
+        if (firstToken === target) {
+          prefixMatch = el;
+        }
+      }
+
+      if (!prefixMatch && (fullText.startsWith(`${target} `) || fullText.startsWith(`${target}/`))) {
+        prefixMatch = el;
+      }
+    }
+
+    return exactMatch || titleMatch || prefixMatch;
+  }
+
+  function closeOpenDropdown(inputEl) {
+    try {
+      if (inputEl) {
+        inputEl.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+        inputEl.blur();
+      }
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+      const heading = document.querySelector('main h1, main h2');
+      if (heading) heading.click();
+    } catch {
+      // Ignore
+    }
+  }
+
+  async function selectVintedCategoryDropdown(draft) {
+    const steps =
+      Array.isArray(draft.categoryPath) && draft.categoryPath.length > 0
+        ? draft.categoryPath
+        : draft.category
+          ? [draft.category]
+          : [];
+    if (steps.length === 0) return false;
+
+    const catInput = findRelistFormInput(
+      [
+        'input[name="category"]',
+        'input#category',
+        'input[name="catalog"]',
+        'input#catalog',
+        '[data-testid*="catalog" i] input',
+        '[data-testid*="category" i] input'
+      ],
+      [/wybierz kategori/i, /select a category/i, /category/i, /catalog/i]
+    );
+    if (!catInput) return false;
+
+    // Check if Vinted already auto-selected the matching category
+    const currentVal = cleanText(catInput.value || '').toLowerCase();
+    const leafTarget = cleanText(steps[steps.length - 1]).toLowerCase();
+    if (currentVal && currentVal === leafTarget) {
+      return true;
+    }
+
+    catInput.click();
+    await sleepMs(260);
+
+    let clickedAny = false;
+    for (const stepText of steps) {
+      let scope = findOpenDropdownScope(catInput);
+      if (!scope) {
+        catInput.click();
+        await sleepMs(220);
+        scope = findOpenDropdownScope(catInput);
+      }
+      if (!scope) break;
+
+      const opt = findMatchingDropdownOption(scope, stepText, false);
+      if (!opt) {
+        // Also try matching leaf directly if Vinted shows suggested categories
+        if (stepText !== steps[steps.length - 1]) {
+          const leafOpt = findMatchingDropdownOption(scope, steps[steps.length - 1], false);
+          if (leafOpt) {
+            leafOpt.click();
+            clickedAny = true;
+            await sleepMs(280);
+            break;
+          }
+        }
+        continue;
+      }
+      opt.click();
+      clickedAny = true;
+      await sleepMs(260);
+    }
+
+    if (!clickedAny) {
+      closeOpenDropdown(catInput);
+      return false;
+    }
+    return true;
+  }
+
+  async function selectVintedSingleDropdown(selectors, placeholderPatterns, targetValue, options = {}) {
+    if (!targetValue) return false;
+    const input = findRelistFormInput(selectors, placeholderPatterns);
+    if (!input) return false;
+
+    const targetLower = cleanText(targetValue).toLowerCase();
+    const currentVal = cleanText(input.value || '').toLowerCase();
+    if (currentVal && (currentVal === targetLower || (options.allowSizePrefix && currentVal.split('/')[0].trim() === targetLower))) {
+      return true;
+    }
+
+    input.click();
+    await sleepMs(240);
+
+    let scope = findOpenDropdownScope(input);
+    if (!scope) {
+      input.focus();
+      input.click();
+      await sleepMs(260);
+      scope = findOpenDropdownScope(input);
+    }
+    if (!scope) return false;
+
+    if (options.searchable) {
+      const searchBox =
+        scope.querySelector('input[type="text"], input[type="search"], input:not([type="checkbox"]):not([type="radio"])') ||
+        (!input.readOnly ? input : null);
+      if (searchBox && searchBox !== input) {
+        setReactFormValue(searchBox, targetValue);
+        await sleepMs(450);
+      } else if (searchBox === input) {
+        setReactFormValue(input, targetValue);
+        await sleepMs(450);
+      }
+      scope = findOpenDropdownScope(input) || scope;
+    }
+
+    const opt = findMatchingDropdownOption(scope, targetValue, Boolean(options.allowSizePrefix));
+    if (opt) {
+      opt.click();
+      await sleepMs(220);
+      return true;
+    }
+
+    closeOpenDropdown(input);
+    return false;
+  }
+
+  async function selectVintedMultiDropdown(selectors, placeholderPatterns, targetValues, maxSelect = 2) {
+    const list = (targetValues || []).filter(Boolean).slice(0, maxSelect);
+    if (list.length === 0) return false;
+
+    const input = findRelistFormInput(selectors, placeholderPatterns);
+    if (!input) return false;
+
+    input.click();
+    await sleepMs(260);
+
+    let scope = findOpenDropdownScope(input);
+    if (!scope) {
+      input.focus();
+      input.click();
+      await sleepMs(260);
+      scope = findOpenDropdownScope(input);
+    }
+    if (!scope) return false;
+
+    let selectedCount = 0;
+    for (const val of list) {
+      scope = findOpenDropdownScope(input) || scope;
+      const opt = findMatchingDropdownOption(scope, val, false);
+      if (opt) {
+        const checkbox = opt.querySelector('input[type="checkbox"]');
+        if (!checkbox || !checkbox.checked) {
+          opt.click();
+          await sleepMs(200);
+        }
+        selectedCount++;
+      }
+    }
+
+    closeOpenDropdown(input);
+    await sleepMs(160);
+    return selectedCount > 0;
+  }
+
   async function runRelistFormAutofill(draft, skipPhotosIfDone = false) {
     const statusState = {
       photosUploaded: skipPhotosIfDone ? (draft.photoUrls || []).length : 0,
       titleFilled: false,
       descFilled: false,
-      priceFilled: false
+      priceFilled: false,
+      categoryFilled: false,
+      brandFilled: false,
+      sizeFilled: false,
+      conditionFilled: false,
+      colorFilled: false
     };
 
     renderRelistAssistantPanel(draft, statusState);
@@ -2367,7 +2751,7 @@
       ) {
         break;
       }
-      await new Promise((r) => setTimeout(r, 300));
+      await sleepMs(300);
     }
 
     // Upload photos into Vinted's photo <input type="file">
@@ -2379,7 +2763,7 @@
           document.querySelector('input[type="file"][accept*="image" i]') ||
           document.querySelector('main input[type="file"]');
         if (fileInput) break;
-        await new Promise((r) => setTimeout(r, 250));
+        await sleepMs(250);
       }
 
       if (fileInput) {
@@ -2419,8 +2803,103 @@
       }
     }
 
-    // Re-ensure text fields weren't wiped during photo upload hydration
-    setTimeout(fillTextFields, 600);
+    // Wait briefly so Vinted can react to title/photos, then fill dropdown attributes sequentially
+    await sleepMs(450);
+
+    // 1. Category (must be selected first so Vinted mounts Size, Condition, Color, Material fields)
+    try {
+      statusState.categoryFilled = await selectVintedCategoryDropdown(draft);
+      renderRelistAssistantPanel(draft, statusState);
+    } catch {
+      // Ignore
+    }
+
+    await sleepMs(450);
+
+    // 2. Brand
+    if (draft.brand) {
+      try {
+        statusState.brandFilled = await selectVintedSingleDropdown(
+          ['input[name="brand"]', 'input#brand', '[data-testid*="brand" i] input'],
+          [/wybierz mark/i, /select a brand/i, /brand/i],
+          draft.brand,
+          { searchable: true }
+        );
+        renderRelistAssistantPanel(draft, statusState);
+      } catch {
+        // Ignore
+      }
+    }
+
+    // 3. Size (wait briefly in case Size field mounts right after category selection)
+    if (draft.size) {
+      try {
+        for (let i = 0; i < 6; i++) {
+          const sizeEl = findRelistFormInput(
+            ['input[name="size"]', 'input#size', '[data-testid*="size" i] input'],
+            [/wybierz rozmiar/i, /select a size/i, /\bsize\b/i]
+          );
+          if (sizeEl) break;
+          await sleepMs(250);
+        }
+        statusState.sizeFilled = await selectVintedSingleDropdown(
+          ['input[name="size"]', 'input#size', '[data-testid*="size" i] input'],
+          [/wybierz rozmiar/i, /select a size/i, /\bsize\b/i],
+          draft.size,
+          { allowSizePrefix: true }
+        );
+        renderRelistAssistantPanel(draft, statusState);
+      } catch {
+        // Ignore
+      }
+    }
+
+    // 4. Condition (Stan)
+    if (draft.condition) {
+      try {
+        statusState.conditionFilled = await selectVintedSingleDropdown(
+          ['input[name="status"]', 'input#status', '[data-testid*="status" i] input', '[data-testid*="condition" i] input'],
+          [/wybierz stan/i, /select condition/i, /\bstatus\b/i, /condition/i],
+          draft.condition,
+          {}
+        );
+        renderRelistAssistantPanel(draft, statusState);
+      } catch {
+        // Ignore
+      }
+    }
+
+    // 5. Colors (Kolor — up to 2)
+    if (Array.isArray(draft.colors) && draft.colors.length > 0) {
+      try {
+        statusState.colorFilled = await selectVintedMultiDropdown(
+          ['input[name="color"]', 'input#color', '[data-testid*="color" i] input'],
+          [/wybierz.*kolor/i, /select.*colou?r/i, /colou?r/i],
+          draft.colors,
+          2
+        );
+        renderRelistAssistantPanel(draft, statusState);
+      } catch {
+        // Ignore
+      }
+    }
+
+    // 6. Materials (Tworzywo — optional)
+    if (Array.isArray(draft.materials) && draft.materials.length > 0) {
+      try {
+        await selectVintedMultiDropdown(
+          ['input[name="material"]', 'input#material', '[data-testid*="material" i] input'],
+          [/wybierz tworzywo/i, /wybierz materiał/i, /select.*material/i, /material/i],
+          draft.materials,
+          3
+        );
+      } catch {
+        // Ignore
+      }
+    }
+
+    // Re-ensure text fields weren't wiped during category/photo hydration
+    setTimeout(fillTextFields, 500);
 
     try {
       chrome.runtime.sendMessage({ type: 'UPDATE_RELIST_DRAFT', patch: { stage: 'filled' } }, () => {
