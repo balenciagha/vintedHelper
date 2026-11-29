@@ -1,10 +1,73 @@
 (function initShared(root) {
+  const VINTED_DOMAIN_LOCALES = Object.freeze({
+    'vinted.pl': { hl: 'pl', gl: 'pl', currency: 'PLN' },
+    'vinted.de': { hl: 'de', gl: 'de', currency: 'EUR' },
+    'vinted.fr': { hl: 'fr', gl: 'fr', currency: 'EUR' },
+    'vinted.co.uk': { hl: 'en', gl: 'gb', currency: 'GBP' },
+    'vinted.com': { hl: 'en', gl: 'us', currency: 'USD' },
+    'vinted.it': { hl: 'it', gl: 'it', currency: 'EUR' },
+    'vinted.es': { hl: 'es', gl: 'es', currency: 'EUR' },
+    'vinted.nl': { hl: 'nl', gl: 'nl', currency: 'EUR' },
+    'vinted.be': { hl: 'fr', gl: 'be', currency: 'EUR' },
+    'vinted.at': { hl: 'de', gl: 'at', currency: 'EUR' },
+    'vinted.cz': { hl: 'cs', gl: 'cz', currency: 'CZK' },
+    'vinted.sk': { hl: 'sk', gl: 'sk', currency: 'EUR' },
+    'vinted.lt': { hl: 'lt', gl: 'lt', currency: 'EUR' },
+    'vinted.pt': { hl: 'pt', gl: 'pt', currency: 'EUR' },
+    'vinted.se': { hl: 'sv', gl: 'se', currency: 'SEK' },
+    'vinted.dk': { hl: 'da', gl: 'dk', currency: 'DKK' },
+    'vinted.fi': { hl: 'fi', gl: 'fi', currency: 'EUR' },
+    'vinted.hu': { hl: 'hu', gl: 'hu', currency: 'HUF' },
+    'vinted.ro': { hl: 'ro', gl: 'ro', currency: 'RON' },
+    'vinted.gr': { hl: 'el', gl: 'gr', currency: 'EUR' },
+    'vinted.hr': { hl: 'hr', gl: 'hr', currency: 'EUR' },
+    'vinted.ie': { hl: 'en', gl: 'ie', currency: 'EUR' },
+    'vinted.lu': { hl: 'fr', gl: 'lu', currency: 'EUR' },
+    'vinted.si': { hl: 'sl', gl: 'si', currency: 'EUR' }
+  });
+
+  function getVintedDomainInfo(origin) {
+    let host = 'vinted.pl';
+    if (typeof origin === 'string' && origin) {
+      try {
+        const parsed = new URL(origin);
+        const cleanHost = parsed.hostname.toLowerCase().replace(/^www\./, '');
+        if (/^vinted\.[a-z.]+$/i.test(cleanHost)) {
+          host = cleanHost;
+        }
+      } catch {
+        // Fallback to vinted.pl
+      }
+    }
+    const locale = VINTED_DOMAIN_LOCALES[host] || { hl: 'pl', gl: 'pl', currency: 'PLN' };
+    return {
+      host,
+      origin: `https://www.${host}`,
+      hl: locale.hl,
+      gl: locale.gl,
+      currency: locale.currency
+    };
+  }
+
+  function buildVintedPhotoLensUrl(imageUrl, vintedOrigin) {
+    if (!isValidHttpUrl(imageUrl)) {
+      return null;
+    }
+    const info = getVintedDomainInfo(vintedOrigin);
+    return (
+      `https://lens.google.com/uploadbyurl?url=${encodeURIComponent(imageUrl)}` +
+      `&q=${encodeURIComponent(`site:${info.host}`)}` +
+      `&hl=${encodeURIComponent(info.hl)}&gl=${encodeURIComponent(info.gl)}`
+    );
+  }
+
   const PRICE_PORTALS = Object.freeze([
     Object.freeze({
       id: 'vinted',
       label: 'Vinted',
-      title: 'Sprawdź podobne oferty i ceny na Vinted',
+      title: 'Sprawdź podobne oferty i ceny na Vinted (po nazwie)',
       accent: 'vinted',
+      searchType: 'text',
       supportsBackgroundFetch: true,
       iconSvg:
         '<svg viewBox="0 0 20 20" width="15" height="15" aria-hidden="true"><rect width="20" height="20" rx="5" fill="#007782"/><path d="M5.7 5.8 9.2 14.3c.3.7 1.3.7 1.6 0l3.5-8.5" fill="none" stroke="#ffffff" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"/></svg>',
@@ -14,6 +77,17 @@
           : 'https://www.vinted.pl';
         return `${base}/catalog?search_text=${encodeURIComponent(q)}&vh_cmp=1`;
       }
+    }),
+    Object.freeze({
+      id: 'vintedPhoto',
+      label: 'Vinted Foto',
+      title: 'Szukaj podobnych ofert na Vinted przez zdjęcie',
+      accent: 'vinted-photo',
+      searchType: 'photo',
+      supportsBackgroundFetch: false,
+      iconSvg:
+        '<svg viewBox="0 0 20 20" width="15" height="15" aria-hidden="true"><rect width="20" height="20" rx="5" fill="#007782"/><path d="M5 7.4c0-.66.54-1.2 1.2-1.2h1.05l.62-.95c.2-.3.53-.45.88-.45h2.5c.35 0 .68.15.88.45l.62.95h1.05c.66 0 1.2.54 1.2 1.2v5.7c0 .66-.54 1.2-1.2 1.2H6.2c-.66 0-1.2-.54-1.2-1.2V7.4Z" fill="none" stroke="#ffffff" stroke-width="1.55" stroke-linejoin="round"/><circle cx="10" cy="10.2" r="2.05" fill="none" stroke="#ffffff" stroke-width="1.55"/></svg>',
+      buildUrl: (imageUrl, origin) => buildVintedPhotoLensUrl(imageUrl, origin)
     }),
     Object.freeze({
       id: 'ebaySold',
@@ -329,12 +403,15 @@
   }
 
   function buildPortalUrl(portalId, query, origin) {
-    const cleaned = simplifyQueryForPortal(portalId, query);
-    if (!cleaned) {
-      return null;
-    }
     const portal = PRICE_PORTALS.find((item) => item.id === portalId);
     if (!portal) {
+      return null;
+    }
+    if (portal.searchType === 'photo') {
+      return portal.buildUrl(query, origin);
+    }
+    const cleaned = simplifyQueryForPortal(portalId, query);
+    if (!cleaned) {
       return null;
     }
     return portal.buildUrl(cleaned, origin);
@@ -488,6 +565,8 @@
     VINTED_URL_PATTERNS,
     normalizeSettings,
     normalizeQueryKey,
+    getVintedDomainInfo,
+    buildVintedPhotoLensUrl,
     buildLensUrl,
     buildPortalUrl,
     simplifyQueryForPortal,

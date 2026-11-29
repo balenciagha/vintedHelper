@@ -18,10 +18,15 @@
   window.__vintedLensReaderInitialized = true;
 
   const BANNER_ID = 'vinted-lens-detect-banner';
+  const PHOTO_BANNER_ID = 'vinted-portal-price-banner';
   const PAGE_START_TS = Date.now();
+  const { PRICE_PORTALS, parsePriceText, formatPln } = window.VintedLensShared || {};
   let scanTimer = null;
   let lastReportedBest = '';
+  let lastPhotoPriceCount = 0;
   let dismissed = false;
+  let photoSession = null;
+  let photoSessionResolved = false;
 
   const TRUSTED_ENGLISH_DOMAINS = [
     'stockx.com',
@@ -371,8 +376,205 @@
     }
   }
 
+  function isVintedPhotoMode() {
+    if (photoSession && photoSession.mode === 'vintedPhotoLens') {
+      return true;
+    }
+    const q = (params.get('q') || '').toLowerCase();
+    return /site:vinted\.[a-z.]+/i.test(q);
+  }
+
+  function extractPriceFromCard(card, defaultCurrency) {
+    if (!card || typeof parsePriceText !== 'function') {
+      return null;
+    }
+
+    const leafNodes = card.querySelectorAll('span, div, b, strong, p');
+    for (const el of leafNodes) {
+      if (el.children.length > 1) continue;
+      const raw = (el.textContent || '').replace(/\s+/g, ' ').trim();
+      if (!raw || raw.length > 36) continue;
+      const parsed = parsePriceText(raw, defaultCurrency, true);
+      if (parsed) {
+        return parsed;
+      }
+    }
+
+    const fullText = (card.textContent || '').replace(/\s+/g, ' ').trim();
+    const inlineMatch = fullText.match(
+      /(?:(?:US|CA|AU|C|A)?\s*[$€£]\s*\d[\d\s.,]*|\d[\d\s.,]*\s*(?:zł|pln|eur|gbp|usd|€|£|\$))/i
+    );
+    if (inlineMatch) {
+      return parsePriceText(inlineMatch[0], defaultCurrency, true);
+    }
+
+    return null;
+  }
+
+  function collectVintedPhotoPrices() {
+    const scope =
+      document.querySelector('#search, #rso, [role="main"], main') || document.body;
+    if (!scope) {
+      return [];
+    }
+
+    const defaultCurrency = (photoSession && photoSession.defaultCurrency) || 'PLN';
+    const excludeItemId = (photoSession && photoSession.currentItemId) || '';
+    const links = scope.querySelectorAll('a[href^="http"]');
+    const prices = [];
+    const seenKeys = new Set();
+
+    for (const link of links) {
+      if (prices.length >= 30) break;
+      const href = link.getAttribute('href') || '';
+      const host = getDomainHost(href);
+      if (!/(^|\.)vinted\.[a-z.]+$/i.test(host)) {
+        continue;
+      }
+
+      if (excludeItemId && href.includes(`/items/${excludeItemId}`)) {
+        continue;
+      }
+
+      const itemIdMatch = href.match(/\/items\/(\d+)/i);
+      const dedupeKey = itemIdMatch ? `item:${itemIdMatch[1]}` : href.split('?')[0];
+      if (seenKeys.has(dedupeKey)) {
+        continue;
+      }
+
+      const card = link.closest('li, article, [data-hveid], [jscontroller]') || link;
+      const parsed = extractPriceFromCard(card, defaultCurrency);
+      if (parsed) {
+        seenKeys.add(dedupeKey);
+        prices.push(parsed);
+      }
+    }
+
+    return prices;
+  }
+
+  function renderVintedPhotoBanner(stats) {
+    if (dismissed || !stats || typeof formatPln !== 'function') {
+      return;
+    }
+
+    let banner = document.getElementById(PHOTO_BANNER_ID);
+    if (!banner) {
+      banner = document.createElement('div');
+      banner.id = PHOTO_BANNER_ID;
+      banner.className = 'vinted-portal-banner';
+      document.documentElement.appendChild(banner);
+    }
+
+    chrome.storage.sync.get({ vintedDarkMode: false }, (stored) => {
+      banner.classList.toggle('is-dark', Boolean(stored && stored.vintedDarkMode));
+    });
+
+    const portal = Array.isArray(PRICE_PORTALS)
+      ? PRICE_PORTALS.find((p) => p.id === 'vintedPhoto')
+      : null;
+    const iconHtml = portal && portal.iconSvg ? portal.iconSvg : '';
+    const minStr = Math.round(stats.min).toLocaleString('pl-PL');
+    const maxStr = Math.round(stats.max).toLocaleString('pl-PL');
+
+    banner.innerHTML = `
+      <div class="vinted-portal-banner__header">
+        <div class="vinted-portal-banner__brand">
+          <span class="vinted-portal-banner__pill vinted-portal-banner__pill--vinted-photo">
+            <span class="vinted-portal-banner__icon">${iconHtml}</span>
+            <span>Vinted Foto</span>
+          </span>
+          <span class="vinted-portal-banner__count">${stats.count} ofert</span>
+        </div>
+        <button type="button" class="vinted-portal-banner__close" title="Zamknij podsumowanie" aria-label="Zamknij">×</button>
+      </div>
+      <div class="vinted-portal-banner__hero">
+        <span class="vinted-portal-banner__hero-label">Średnia rynkowa</span>
+        <strong class="vinted-portal-banner__avg">~${formatPln(stats.average)}</strong>
+      </div>
+      <div class="vinted-portal-banner__stats">
+        <span class="vinted-portal-banner__stat">Zakres cen</span>
+        <span class="vinted-portal-banner__stat"><strong>${minStr}–${maxStr} zł</strong></span>
+      </div>
+    `;
+
+    const closeBtn = banner.querySelector('.vinted-portal-banner__close');
+    if (closeBtn) {
+      closeBtn.addEventListener('click', () => {
+        dismissed = true;
+        banner.remove();
+      });
+    }
+  }
+
+  function runVintedPhotoScan() {
+    if (location.hostname === 'lens.google.com') {
+      return;
+    }
+
+    // Ensure Google preserved the site:vinted.* multimodal filter after uploadbyurl redirect
+    if (photoSession && photoSession.targetHost) {
+      const currentQ = (params.get('q') || '').toLowerCase();
+      if (!currentQ.includes(photoSession.targetHost.toLowerCase())) {
+        const vsrid = params.get('vsrid') || location.pathname;
+        const guardKey = `vh_vinted_photo_q_${vsrid}`;
+        try {
+          if (!sessionStorage.getItem(guardKey)) {
+            sessionStorage.setItem(guardKey, '1');
+            const nextUrl = new URL(location.href);
+            nextUrl.searchParams.set('q', `site:${photoSession.targetHost}`);
+            nextUrl.searchParams.set('lns_mode', 'mu');
+            location.replace(nextUrl.toString());
+            return;
+          }
+        } catch {
+          // Ignore sessionStorage errors
+        }
+      }
+    }
+
+    const prices = collectVintedPhotoPrices();
+    if (prices.length === 0 || Math.abs(prices.length - lastPhotoPriceCount) < 1) {
+      return;
+    }
+    if (lastPhotoPriceCount > 0 && Math.abs(prices.length - lastPhotoPriceCount) < 2) {
+      return;
+    }
+
+    lastPhotoPriceCount = prices.length;
+    const reportQuery = (photoSession && photoSession.itemPath) || `site:${(photoSession && photoSession.targetHost) || 'vinted.pl'}`;
+
+    try {
+      chrome.runtime.sendMessage(
+        {
+          type: 'REPORT_PORTAL_PRICES',
+          portalId: 'vintedPhoto',
+          query: reportQuery,
+          prices
+        },
+        (response) => {
+          void chrome.runtime.lastError;
+          if (response && response.ok && response.stats) {
+            renderVintedPhotoBanner(response.stats);
+          }
+        }
+      );
+    } catch {
+      // Ignore if extension context reloaded
+    }
+  }
+
   function runScan() {
     scanTimer = null;
+
+    if (!photoSessionResolved) {
+      return;
+    }
+
+    if (isVintedPhotoMode()) {
+      runVintedPhotoScan();
+      return;
+    }
 
     const candidates = collectLensCandidates();
     if (candidates.length === 0) {
@@ -416,15 +618,38 @@
     scanTimer = setTimeout(runScan, delay);
   }
 
-  scheduleScan(500);
-  setTimeout(() => scheduleScan(0), 1500);
-  setTimeout(() => scheduleScan(0), 3200);
+  function startScanning() {
+    if (photoSessionResolved) {
+      return;
+    }
+    photoSessionResolved = true;
 
-  const observer = new MutationObserver(() => {
-    scheduleScan(550);
-  });
-  observer.observe(document.documentElement, {
-    childList: true,
-    subtree: true
-  });
+    if (isVintedPhotoMode()) {
+      runVintedPhotoScan();
+    }
+
+    scheduleScan(500);
+    setTimeout(() => scheduleScan(0), 1500);
+    setTimeout(() => scheduleScan(0), 3200);
+
+    const observer = new MutationObserver(() => {
+      scheduleScan(550);
+    });
+    observer.observe(document.documentElement, {
+      childList: true,
+      subtree: true
+    });
+  }
+
+  try {
+    chrome.runtime.sendMessage({ type: 'GET_PHOTO_SEARCH_SESSION' }, (resp) => {
+      void chrome.runtime.lastError;
+      if (resp && resp.ok && resp.session) {
+        photoSession = resp.session;
+      }
+      startScanning();
+    });
+  } catch {
+    startScanning();
+  }
 })();

@@ -6,6 +6,8 @@ const {
   VINTED_URL_PATTERNS,
   normalizeSettings,
   normalizeQueryKey,
+  getVintedDomainInfo,
+  buildVintedPhotoLensUrl,
   buildLensUrl,
   buildPortalUrl,
   isValidHttpUrl,
@@ -21,6 +23,7 @@ const SESSION_VINTED_TABS_KEY = 'vintedActiveVintedTabs';
 const SESSION_LENS_SESSIONS_KEY = 'vintedLensIdentifySessions';
 const SESSION_LENS_NAME_CACHE_KEY = 'vintedLensNameCache';
 const SESSION_PORTAL_ORIGINS_KEY = 'vintedPortalOriginQueries';
+const SESSION_PHOTO_SESSIONS_KEY = 'vintedPhotoSearchSessions';
 const LOCAL_RATES_KEY = 'vintedPlnExchangeRates';
 
 const CREATION_GRACE_MS = 550;
@@ -579,14 +582,11 @@ async function fetchEbayPortalStats(portalId, query, force = false) {
   }
 }
 
-async function handleFetchPriceEstimates(query, portalIds, force, senderTabId) {
+async function handleFetchPriceEstimates(query, portalIds, force, senderTabId, itemPath = '') {
   await registerVintedTab(senderTabId);
 
   const normalized = normalizeQueryKey(query);
-  if (!normalized || normalized.length < 2) {
-    return { ok: true, results: {} };
-  }
-
+  const normalizedItemPath = normalizeQueryKey(itemPath);
   const settings = await getSettings();
   const cache = await getPriceCache();
   const now = Date.now();
@@ -594,6 +594,20 @@ async function handleFetchPriceEstimates(query, portalIds, force, senderTabId) {
   const toFetch = [];
 
   for (const portalId of portalIds || []) {
+    if (portalId === 'vintedPhoto') {
+      if (normalizedItemPath) {
+        const cachedPhoto = cache[makeCacheKey('vintedPhoto', normalizedItemPath)];
+        if (cachedPhoto && now - (cachedPhoto.updatedAt || 0) < PRICE_CACHE_TTL_MS) {
+          results.vintedPhoto = cachedPhoto;
+        }
+      }
+      continue;
+    }
+
+    if (!normalized || normalized.length < 2) {
+      continue;
+    }
+
     const cached = cache[makeCacheKey(portalId, normalized)];
     if (!force && cached && now - (cached.updatedAt || 0) < PRICE_CACHE_TTL_MS) {
       results[portalId] = cached;
@@ -606,7 +620,7 @@ async function handleFetchPriceEstimates(query, portalIds, force, senderTabId) {
     }
   }
 
-  if (toFetch.length > 0) {
+  if (toFetch.length > 0 && normalized && normalized.length >= 2) {
     const fetchedEntries = await Promise.all(
       toFetch.map(async (portalId) => [portalId, await fetchEbayPortalStats(portalId, query, force)])
     );
@@ -618,6 +632,92 @@ async function handleFetchPriceEstimates(query, portalIds, force, senderTabId) {
   }
 
   return { ok: true, results };
+}
+
+async function registerPhotoSearchSession(tabId, sessionMeta) {
+  if (typeof tabId !== 'number') {
+    return;
+  }
+  try {
+    const data = await chrome.storage.session.get(SESSION_PHOTO_SESSIONS_KEY);
+    const map = data[SESSION_PHOTO_SESSIONS_KEY] && typeof data[SESSION_PHOTO_SESSIONS_KEY] === 'object'
+      ? data[SESSION_PHOTO_SESSIONS_KEY]
+      : {};
+    const now = Date.now();
+    for (const [k, v] of Object.entries(map)) {
+      if (!v || now - (v.createdAt || 0) > LENS_SESSION_TTL_MS) {
+        delete map[k];
+      }
+    }
+    map[String(tabId)] = Object.assign({ createdAt: now }, sessionMeta);
+    await chrome.storage.session.set({ [SESSION_PHOTO_SESSIONS_KEY]: map });
+  } catch {
+    // Ignore
+  }
+}
+
+async function getPhotoSearchSession(tabId) {
+  if (typeof tabId !== 'number') {
+    return null;
+  }
+  try {
+    const data = await chrome.storage.session.get(SESSION_PHOTO_SESSIONS_KEY);
+    const map = data[SESSION_PHOTO_SESSIONS_KEY] || {};
+    const entry = map[String(tabId)];
+    if (entry && Date.now() - (entry.createdAt || 0) <= LENS_SESSION_TTL_MS) {
+      return entry;
+    }
+  } catch {
+    // Ignore
+  }
+  return null;
+}
+
+async function removePhotoSearchSession(tabId) {
+  if (typeof tabId !== 'number') {
+    return;
+  }
+  try {
+    const data = await chrome.storage.session.get(SESSION_PHOTO_SESSIONS_KEY);
+    const map = data[SESSION_PHOTO_SESSIONS_KEY] || {};
+    if (Object.prototype.hasOwnProperty.call(map, String(tabId))) {
+      delete map[String(tabId)];
+      await chrome.storage.session.set({ [SESSION_PHOTO_SESSIONS_KEY]: map });
+    }
+  } catch {
+    // Ignore
+  }
+}
+
+async function fetchImageAsDataUrl(imageUrl) {
+  if (!isValidHttpUrl(imageUrl)) {
+    return { ok: false, error: 'Nieprawidłowy adres zdjęcia.' };
+  }
+  try {
+    const parsed = new URL(imageUrl);
+    if (!/(^|\.)vinted\.net$/i.test(parsed.hostname)) {
+      return { ok: false, error: 'Nieobsługiwana domena zdjęcia.' };
+    }
+    const resp = await fetch(imageUrl, { method: 'GET', cache: 'force-cache' });
+    if (!resp.ok) {
+      return { ok: false, error: `HTTP ${resp.status}` };
+    }
+    const contentType = (resp.headers.get('content-type') || 'image/jpeg').split(';')[0].trim();
+    const buffer = await resp.arrayBuffer();
+    const bytes = new Uint8Array(buffer);
+    let binary = '';
+    const chunkSize = 0x8000;
+    for (let i = 0; i < bytes.length; i += chunkSize) {
+      binary += String.fromCharCode.apply(null, bytes.subarray(i, i + chunkSize));
+    }
+    return {
+      ok: true,
+      mimeType: contentType || 'image/jpeg',
+      dataUrl: `data:${contentType || 'image/jpeg'};base64,${btoa(binary)}`
+    };
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : String(err) };
+  }
 }
 
 async function registerPortalOriginQuery(portalTabId, originalQuery) {
@@ -851,6 +951,7 @@ chrome.tabs.onRemoved.addListener(async (removedTabId) => {
   await unregisterVintedTab(removedTabId);
   await removeLensIdentifySession(removedTabId);
   await removePortalOriginQuery(removedTabId);
+  await removePhotoSearchSession(removedTabId);
 });
 
 async function tryReusePopupWindow(targetUrl, sourceWindowId) {
@@ -1004,22 +1105,87 @@ async function openGoogleLens(imageUrl, options = {}) {
   }
   const settings = await getSettings();
   const result = await openLookupUrl(buildLensUrl(imageUrl, settings.lensLanguage), options);
-  if (result.ok && typeof result.openedTabId === 'number' && typeof options.tabId === 'number') {
-    await registerLensIdentifySession(result.openedTabId, {
-      sourceTabId: options.tabId,
-      itemPath: options.itemPath || ''
-    });
+  if (result.ok && typeof result.openedTabId === 'number') {
+    await removePhotoSearchSession(result.openedTabId);
+    if (typeof options.tabId === 'number') {
+      await registerLensIdentifySession(result.openedTabId, {
+        sourceTabId: options.tabId,
+        itemPath: options.itemPath || ''
+      });
+    }
   }
   return result;
 }
 
+async function openVintedPhotoSearch(imageUrl, options = {}) {
+  if (!isValidHttpUrl(imageUrl)) {
+    return { ok: false, error: 'Nie znaleziono zdjęcia przedmiotu.' };
+  }
+
+  const domainInfo = getVintedDomainInfo(options.vintedOrigin);
+  const useNative = Boolean(options.hasNativePhotoInput);
+  const targetUrl = useNative
+    ? `${domainInfo.origin}/catalog?vh_photo=1`
+    : buildVintedPhotoLensUrl(imageUrl, domainInfo.origin);
+
+  if (!targetUrl) {
+    return { ok: false, error: 'Nie udało się zbudować adresu wyszukiwania.' };
+  }
+
+  const result = await openLookupUrl(targetUrl, options);
+  if (result.ok && typeof result.openedTabId === 'number') {
+    await removeLensIdentifySession(result.openedTabId);
+    await registerPhotoSearchSession(result.openedTabId, {
+      mode: useNative ? 'vintedPhotoNative' : 'vintedPhotoLens',
+      photoUrl: imageUrl,
+      itemPath: options.itemPath || '',
+      currentItemId: options.currentItemId || '',
+      vintedOrigin: domainInfo.origin,
+      targetHost: domainInfo.host,
+      defaultCurrency: domainInfo.currency
+    });
+    if (options.itemPath) {
+      await registerPortalOriginQuery(result.openedTabId, options.itemPath);
+    }
+  }
+  return result;
+}
+
+async function handleFallbackVintedPhotoToLens(tabId) {
+  if (typeof tabId !== 'number') {
+    return { ok: false };
+  }
+  const session = await getPhotoSearchSession(tabId);
+  if (!session || !session.photoUrl) {
+    return { ok: false };
+  }
+  const lensUrl = buildVintedPhotoLensUrl(session.photoUrl, session.vintedOrigin);
+  if (!lensUrl) {
+    return { ok: false };
+  }
+  await registerPhotoSearchSession(
+    tabId,
+    Object.assign({}, session, { mode: 'vintedPhotoLens' })
+  );
+  try {
+    await chrome.tabs.update(tabId, { url: lensUrl });
+    return { ok: true };
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : String(err) };
+  }
+}
+
 async function openPortalSearch(portalId, query, options = {}) {
+  if (portalId === 'vintedPhoto') {
+    return openVintedPhotoSearch(options.imageUrl, options);
+  }
   const portalUrl = buildPortalUrl(portalId, query, options.vintedOrigin);
   if (!portalUrl) {
     return { ok: false, error: 'Nieprawidłowy portal lub puste zapytanie.' };
   }
   const result = await openLookupUrl(portalUrl, options);
   if (result.ok && typeof result.openedTabId === 'number') {
+    await removePhotoSearchSession(result.openedTabId);
     await registerPortalOriginQuery(result.openedTabId, query);
   }
   return result;
@@ -1090,10 +1256,35 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     openPortalSearch(message.portalId, message.query, {
       modeOverride: message.modeOverride,
       vintedOrigin: message.vintedOrigin,
+      imageUrl: message.imageUrl,
+      itemPath: message.itemPath,
+      currentItemId: message.currentItemId,
+      hasNativePhotoInput: Boolean(message.hasNativePhotoInput),
       tabId: sender && sender.tab ? sender.tab.id : undefined,
       windowId: sender && sender.tab ? sender.tab.windowId : undefined,
       tabIndex: sender && sender.tab ? sender.tab.index : undefined
     })
+      .then((result) => sendResponse(result))
+      .catch((err) => sendResponse({ ok: false, error: String(err) }));
+    return true;
+  }
+
+  if (message.type === 'GET_PHOTO_SEARCH_SESSION') {
+    getPhotoSearchSession(sender && sender.tab ? sender.tab.id : undefined)
+      .then((session) => sendResponse({ ok: true, session }))
+      .catch((err) => sendResponse({ ok: false, error: String(err) }));
+    return true;
+  }
+
+  if (message.type === 'FETCH_IMAGE_DATA_URL') {
+    fetchImageAsDataUrl(message.imageUrl)
+      .then((result) => sendResponse(result))
+      .catch((err) => sendResponse({ ok: false, error: String(err) }));
+    return true;
+  }
+
+  if (message.type === 'FALLBACK_VINTED_PHOTO_TO_LENS') {
+    handleFallbackVintedPhotoToLens(sender && sender.tab ? sender.tab.id : undefined)
       .then((result) => sendResponse(result))
       .catch((err) => sendResponse({ ok: false, error: String(err) }));
     return true;
@@ -1104,7 +1295,8 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       message.query,
       message.portalIds,
       Boolean(message.force),
-      sender && sender.tab ? sender.tab.id : undefined
+      sender && sender.tab ? sender.tab.id : undefined,
+      message.itemPath || ''
     )
       .then((result) => sendResponse(result))
       .catch((err) => sendResponse({ ok: false, error: String(err) }));

@@ -912,9 +912,32 @@
     return null;
   }
 
-  function triggerPortalSearch(portalId, query, buttonEl, event) {
+  function findVintedHeaderFileInput() {
+    const headerScope = document.querySelector('header, [role="banner"]');
+    if (!headerScope) {
+      return null;
+    }
+    const inputs = Array.from(headerScope.querySelectorAll('input[type="file"]'));
+    for (const input of inputs) {
+      const accept = (input.getAttribute('accept') || '').toLowerCase();
+      if (!accept || accept.includes('image') || accept.includes('jpg') || accept.includes('png')) {
+        return input;
+      }
+    }
+    return null;
+  }
+
+  function triggerPortalSearch(portalId, query, buttonEl, event, bar) {
+    const isPhotoPortal = portalId === 'vintedPhoto';
     const trimmed = cleanText(query);
-    if (!trimmed) {
+    let photoUrl = '';
+
+    if (isPhotoPortal) {
+      photoUrl = findPrimaryItemPhotoUrl(0) || '';
+      if (!photoUrl) {
+        return;
+      }
+    } else if (!trimmed) {
       return;
     }
 
@@ -934,6 +957,10 @@
           type: 'OPEN_PORTAL_SEARCH',
           portalId,
           query: trimmed,
+          imageUrl: photoUrl,
+          itemPath: (bar && bar.dataset.itemPath) || location.pathname,
+          currentItemId: getCurrentVintedItemId(),
+          hasNativePhotoInput: isPhotoPortal ? Boolean(findVintedHeaderFileInput()) : false,
           vintedOrigin: location.origin,
           modeOverride
         },
@@ -953,7 +980,10 @@
     }
   }
 
-  function getStatsCacheKey(portalId, query) {
+  function getStatsCacheKey(portalId, query, itemPath = '') {
+    if (portalId === 'vintedPhoto') {
+      return `vintedPhoto::${normalizeQueryKey(itemPath || location.pathname)}`;
+    }
     return `${portalId}::${normalizeQueryKey(query)}`;
   }
 
@@ -967,8 +997,9 @@
     let needsEbayLogin = false;
     let wasBlocked = false;
 
+    const itemPath = bar.dataset.itemPath || location.pathname;
     for (const portal of portals) {
-      const stats = localPriceStats.get(getStatsCacheKey(portal.id, query));
+      const stats = localPriceStats.get(getStatsCacheKey(portal.id, query, itemPath));
       if (!stats) {
         continue;
       }
@@ -1039,6 +1070,7 @@
       return;
     }
     const portals = getActivePortals();
+    const itemPath = bar.dataset.itemPath || location.pathname;
 
     for (const pill of pillsWrap.querySelectorAll('.vinted-price-pill')) {
       const portalId = pill.dataset.portalId;
@@ -1048,7 +1080,7 @@
         continue;
       }
 
-      const stats = localPriceStats.get(getStatsCacheKey(portalId, query));
+      const stats = localPriceStats.get(getStatsCacheKey(portalId, query, itemPath));
       if (stats && stats.status === 'ok' && typeof stats.average === 'number') {
         pill.classList.add('has-price');
         priceSpan.textContent = `~${formatPln(stats.average)}`;
@@ -1198,10 +1230,12 @@
     }
 
     try {
+      const itemPath = bar.dataset.itemPath || location.pathname;
       chrome.runtime.sendMessage(
         {
           type: 'FETCH_PRICE_ESTIMATES',
           query: cleaned,
+          itemPath,
           portalIds,
           force
         },
@@ -1212,7 +1246,7 @@
           }
           if (response && response.ok && response.results) {
             for (const [portalId, stats] of Object.entries(response.results)) {
-              localPriceStats.set(getStatsCacheKey(portalId, cleaned), stats);
+              localPriceStats.set(getStatsCacheKey(portalId, cleaned, itemPath), stats);
             }
           }
           applyPriceBadgesToBar(bar, cleaned);
@@ -1251,7 +1285,7 @@
         e.preventDefault();
         e.stopPropagation();
         const query = getBarSelectedQuery(bar) || extractItemQuery();
-        triggerPortalSearch(portal.id, query, pill, e);
+        triggerPortalSearch(portal.id, query, pill, e, bar);
       });
       pillsWrap.appendChild(pill);
     }
@@ -1377,6 +1411,32 @@
     renderPriceBarPortals(pillsWrap, bar, activePortals);
     anchor.node.insertAdjacentElement(anchor.position, bar);
 
+    // Restore cached Vinted Foto price for this item immediately (independent of text name)
+    try {
+      chrome.runtime.sendMessage(
+        {
+          type: 'FETCH_PRICE_ESTIMATES',
+          query: '',
+          itemPath: currentPath,
+          portalIds: ['vintedPhoto'],
+          force: false
+        },
+        (photoResp) => {
+          void chrome.runtime.lastError;
+          if (!bar.isConnected) return;
+          if (photoResp && photoResp.ok && photoResp.results && photoResp.results.vintedPhoto) {
+            localPriceStats.set(
+              getStatsCacheKey('vintedPhoto', '', currentPath),
+              photoResp.results.vintedPhoto
+            );
+            applyPriceBadgesToBar(bar, getBarSelectedQuery(bar));
+          }
+        }
+      );
+    } catch {
+      // Ignore
+    }
+
     // Check cache first; if not cached yet, automatically identify via Google Lens
     try {
       chrome.runtime.sendMessage(
@@ -1446,6 +1506,9 @@
   let catalogBannerDismissed = false;
   let lastCatalogReportKey = '';
   let lastCatalogReportCount = 0;
+  let nativePhotoUploadAttempted = false;
+  let activeNativePhotoSession = null;
+  let catalogPhotoSessionChecked = false;
 
   function isVintedCompCatalogPage() {
     if (!/^\/catalog/i.test(location.pathname)) {
@@ -1455,7 +1518,91 @@
     return params.get('vh_cmp') === '1' && Boolean((params.get('search_text') || '').trim());
   }
 
-  function renderVintedCatalogSummaryBanner(stats) {
+  function isVintedPhotoNativeTriggerPage() {
+    if (!/^\/catalog/i.test(location.pathname)) {
+      return false;
+    }
+    const params = new URLSearchParams(location.search);
+    return params.get('vh_photo') === '1';
+  }
+
+  function dataUrlToFile(dataUrl, filename, mimeType) {
+    const parts = dataUrl.split(',');
+    const byteString = atob(parts[1] || '');
+    const buffer = new Uint8Array(byteString.length);
+    for (let i = 0; i < byteString.length; i++) {
+      buffer[i] = byteString.charCodeAt(i);
+    }
+    const type = mimeType || 'image/jpeg';
+    return new File([buffer], filename, { type });
+  }
+
+  function triggerNativePhotoFallbackToLens() {
+    try {
+      chrome.runtime.sendMessage({ type: 'FALLBACK_VINTED_PHOTO_TO_LENS' }, () => {
+        void chrome.runtime.lastError;
+      });
+    } catch {
+      // Ignore
+    }
+  }
+
+  function maybeRunNativeVintedPhotoUpload() {
+    if (!isVintedPhotoNativeTriggerPage() || nativePhotoUploadAttempted) {
+      return;
+    }
+    nativePhotoUploadAttempted = true;
+
+    try {
+      chrome.runtime.sendMessage({ type: 'GET_PHOTO_SEARCH_SESSION' }, (resp) => {
+        void chrome.runtime.lastError;
+        const session = resp && resp.ok ? resp.session : null;
+        if (!session || session.mode !== 'vintedPhotoNative' || !session.photoUrl) {
+          return;
+        }
+        activeNativePhotoSession = session;
+
+        const fileInput = findVintedHeaderFileInput();
+        if (!fileInput) {
+          triggerNativePhotoFallbackToLens();
+          return;
+        }
+
+        chrome.runtime.sendMessage(
+          { type: 'FETCH_IMAGE_DATA_URL', imageUrl: session.photoUrl },
+          (imgResp) => {
+            void chrome.runtime.lastError;
+            if (!imgResp || !imgResp.ok || !imgResp.dataUrl) {
+              triggerNativePhotoFallbackToLens();
+              return;
+            }
+            try {
+              const ext = (imgResp.mimeType || '').includes('png') ? 'png' : 'jpg';
+              const file = dataUrlToFile(imgResp.dataUrl, `vinted-item.${ext}`, imgResp.mimeType);
+              const dt = new DataTransfer();
+              dt.items.add(file);
+              fileInput.files = dt.files;
+              fileInput.dispatchEvent(new Event('input', { bubbles: true }));
+              fileInput.dispatchEvent(new Event('change', { bubbles: true }));
+
+              const startHref = location.href;
+              setTimeout(() => {
+                if (location.href === startHref) {
+                  triggerNativePhotoFallbackToLens();
+                }
+              }, 2600);
+            } catch {
+              triggerNativePhotoFallbackToLens();
+            }
+          }
+        );
+      });
+    } catch {
+      triggerNativePhotoFallbackToLens();
+    }
+  }
+
+  function renderVintedCatalogSummaryBanner(stats, portalId = 'vinted') {
     if (catalogBannerDismissed || !stats || !settings.enabled || !settings.showPriceBar) {
       return;
     }
@@ -1470,17 +1617,19 @@
 
     banner.classList.toggle('is-dark', Boolean(settings.vintedDarkMode));
 
-    const vintedPortal = PRICE_PORTALS.find((p) => p.id === 'vinted');
-    const iconHtml = vintedPortal && vintedPortal.iconSvg ? vintedPortal.iconSvg : '';
+    const portal = PRICE_PORTALS.find((p) => p.id === portalId) || PRICE_PORTALS[0];
+    const iconHtml = portal && portal.iconSvg ? portal.iconSvg : '';
+    const pillAccent = portal ? portal.accent : 'vinted';
+    const labelText = portal ? portal.label : 'Vinted';
     const minStr = Math.round(stats.min).toLocaleString('pl-PL');
     const maxStr = Math.round(stats.max).toLocaleString('pl-PL');
 
     banner.innerHTML = `
       <div class="vinted-portal-banner__header">
         <div class="vinted-portal-banner__brand">
-          <span class="vinted-portal-banner__pill vinted-portal-banner__pill--vinted">
+          <span class="vinted-portal-banner__pill vinted-portal-banner__pill--${pillAccent}">
             <span class="vinted-portal-banner__icon">${iconHtml}</span>
-            <span>Vinted</span>
+            <span>${labelText}</span>
           </span>
           <span class="vinted-portal-banner__count">${stats.count} ofert</span>
         </div>
@@ -1506,18 +1655,50 @@
   }
 
   function syncVintedCatalogCompBanner() {
-    if (!isVintedCompCatalogPage()) {
+    maybeRunNativeVintedPhotoUpload();
+
+    if (
+      !activeNativePhotoSession &&
+      !catalogPhotoSessionChecked &&
+      /^\/catalog/i.test(location.pathname) &&
+      !isVintedPhotoNativeTriggerPage()
+    ) {
+      catalogPhotoSessionChecked = true;
+      try {
+        chrome.runtime.sendMessage({ type: 'GET_PHOTO_SEARCH_SESSION' }, (resp) => {
+          void chrome.runtime.lastError;
+          if (resp && resp.ok && resp.session && resp.session.mode === 'vintedPhotoNative') {
+            activeNativePhotoSession = resp.session;
+            scheduleScan();
+          }
+        });
+      } catch {
+        // Ignore
+      }
+    }
+
+    const isTextComp = isVintedCompCatalogPage();
+    const isPhotoComp =
+      Boolean(activeNativePhotoSession && activeNativePhotoSession.mode === 'vintedPhotoNative') &&
+      !isVintedPhotoNativeTriggerPage() &&
+      /^\/catalog/i.test(location.pathname);
+
+    if (!isTextComp && !isPhotoComp) {
       const existing = document.getElementById(VINTED_CATALOG_BANNER_ID);
       if (existing) existing.remove();
       return;
     }
 
+    const portalId = isPhotoComp ? 'vintedPhoto' : 'vinted';
     const params = new URLSearchParams(location.search);
-    const searchText = cleanText(params.get('search_text') || '');
-    if (!searchText) {
+    const reportQuery = isPhotoComp
+      ? activeNativePhotoSession.itemPath || location.pathname
+      : cleanText(params.get('search_text') || '');
+    if (!reportQuery) {
       return;
     }
 
+    const excludeItemId = isPhotoComp ? activeNativePhotoSession.currentItemId || '' : '';
     const cards = document.querySelectorAll(
       '[data-testid*="product-item" i], [data-testid*="grid-item" i], .feed-grid__item, [class*="new-item-box"]'
     );
@@ -1529,6 +1710,10 @@
       const root = card.closest('.feed-grid__item') || card;
       if (seenCards.has(root)) continue;
       seenCards.add(root);
+
+      if (excludeItemId && root.querySelector(`a[href*="/items/${excludeItemId}"]`)) {
+        continue;
+      }
 
       const priceEl =
         root.querySelector('[data-testid*="price-text" i]') ||
@@ -1544,7 +1729,7 @@
       return;
     }
 
-    const key = searchText.toLowerCase();
+    const key = `${portalId}::${reportQuery.toLowerCase()}`;
     if (key === lastCatalogReportKey && Math.abs(prices.length - lastCatalogReportCount) < 2) {
       return;
     }
@@ -1556,14 +1741,14 @@
       chrome.runtime.sendMessage(
         {
           type: 'REPORT_PORTAL_PRICES',
-          portalId: 'vinted',
-          query: searchText,
+          portalId,
+          query: reportQuery,
           prices
         },
         (response) => {
           void chrome.runtime.lastError;
           if (response && response.ok && response.stats) {
-            renderVintedCatalogSummaryBanner(response.stats);
+            renderVintedCatalogSummaryBanner(response.stats, portalId);
           }
         }
       );
@@ -1709,8 +1894,18 @@
 
     if (message.type === 'PRICE_STATS_UPDATED') {
       if (message.portalId && message.query && message.stats) {
-        localPriceStats.set(getStatsCacheKey(message.portalId, message.query), message.stats);
         const bar = document.querySelector(`[${PRICE_BAR_ATTR}="1"]`);
+        if (message.portalId === 'vintedPhoto') {
+          localPriceStats.set(getStatsCacheKey('vintedPhoto', '', message.query), message.stats);
+          if (
+            bar &&
+            normalizeQueryKey(bar.dataset.itemPath || '') === normalizeQueryKey(message.query)
+          ) {
+            applyPriceBadgesToBar(bar, getBarSelectedQuery(bar));
+          }
+          return;
+        }
+        localPriceStats.set(getStatsCacheKey(message.portalId, message.query), message.stats);
         const selected = getBarSelectedQuery(bar);
         if (bar && selected && normalizeQueryKey(selected) === normalizeQueryKey(message.query)) {
           applyPriceBadgesToBar(bar, selected);
