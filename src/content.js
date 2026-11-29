@@ -2449,19 +2449,142 @@
     return null;
   }
 
+  function triggerRealClick(el) {
+    if (!el) return;
+    try {
+      el.scrollIntoView({ behavior: 'instant', block: 'nearest' });
+    } catch {
+      // Ignore
+    }
+    const opts = { bubbles: true, cancelable: true, view: window };
+    try {
+      el.dispatchEvent(new PointerEvent('pointerdown', opts));
+    } catch {
+      // Ignore
+    }
+    el.dispatchEvent(new MouseEvent('mousedown', opts));
+    try {
+      el.dispatchEvent(new PointerEvent('pointerup', opts));
+    } catch {
+      // Ignore
+    }
+    el.dispatchEvent(new MouseEvent('mouseup', opts));
+    el.click();
+  }
+
+  function findFieldWrapper(inputEl) {
+    let node = inputEl ? inputEl.parentElement : null;
+    for (let i = 0; i < 6 && node && node !== document.body; i++) {
+      const parent = node.parentElement;
+      if (!parent || parent === document.body || parent.tagName === 'FORM' || parent.tagName === 'MAIN') {
+        break;
+      }
+      const otherTextInputs = Array.from(parent.querySelectorAll('input')).filter(
+        (inp) =>
+          inp !== inputEl &&
+          !['hidden', 'file', 'checkbox', 'radio'].includes(inp.type) &&
+          isElementVisible(inp)
+      );
+      if (otherTextInputs.length > 0) {
+        break;
+      }
+      node = parent;
+    }
+    return node;
+  }
+
+  async function openAndCaptureDropdown(inputEl) {
+    if (!inputEl) return null;
+    const fieldRow = findFieldWrapper(inputEl);
+
+    const beforeVisible = new WeakSet();
+    if (fieldRow) {
+      fieldRow.querySelectorAll('div, ul, section').forEach((el) => {
+        if (isElementVisible(el)) beforeVisible.add(el);
+      });
+    }
+    const beforeBodyChildren = new Set(Array.from(document.body.children));
+
+    try {
+      inputEl.scrollIntoView({ behavior: 'instant', block: 'center' });
+    } catch {
+      // Ignore
+    }
+    inputEl.focus();
+    triggerRealClick(inputEl);
+
+    await sleepMs(320);
+
+    // 1. Newly mounted portal under document.body
+    for (const child of Array.from(document.body.children)) {
+      if (
+        !beforeBodyChildren.has(child) &&
+        isElementVisible(child) &&
+        !child.closest(`[${RELIST_UI_ATTR}="1"]`)
+      ) {
+        return child;
+      }
+    }
+
+    // 2. Newly visible dropdown panel inside this field's wrapper
+    if (fieldRow) {
+      const newlyVisible = [];
+      fieldRow.querySelectorAll('div, ul, section').forEach((el) => {
+        if (!beforeVisible.has(el) && !el.contains(inputEl) && isElementVisible(el)) {
+          const r = el.getBoundingClientRect();
+          if (r.height >= 40 && r.width >= 110) {
+            newlyVisible.push({ el, area: r.width * r.height });
+          }
+        }
+      });
+      if (newlyVisible.length > 0) {
+        newlyVisible.sort((a, b) => b.area - a.area);
+        return newlyVisible[0].el;
+      }
+
+      // 3. Already-mounted positioned dropdown panel inside fieldRow
+      const floating = [];
+      fieldRow.querySelectorAll('div, ul, section').forEach((el) => {
+        if (!isElementVisible(el) || el.contains(inputEl)) return;
+        const st = window.getComputedStyle(el);
+        const r = el.getBoundingClientRect();
+        if (
+          (st.position === 'absolute' || st.position === 'fixed' || Number(st.zIndex) > 0) &&
+          r.height >= 40 &&
+          r.width >= 110
+        ) {
+          floating.push({ el, area: r.width * r.height });
+        }
+      });
+      if (floating.length > 0) {
+        floating.sort((a, b) => b.area - a.area);
+        return floating[0].el;
+      }
+    }
+
+    return findOpenDropdownScope(inputEl);
+  }
+
   function findOpenDropdownScope(inputEl) {
     if (inputEl) {
-      const wrapper = inputEl.closest(
-        '[class*="InputDropdown" i], [class*="dropdown" i], [data-testid*="dropdown" i], [class*="Select" i]'
-      );
-      if (wrapper) {
-        const localMenus = wrapper.querySelectorAll(
-          '[role="listbox"], [role="menu"], [class*="menu" i], [class*="list" i], ul'
-        );
-        for (const menu of localMenus) {
-          if (isElementVisible(menu) && menu.querySelector('li, button, [role="option"], [role="button"], label, [class*="Cell" i]')) {
-            return menu;
+      const fieldRow = findFieldWrapper(inputEl);
+      if (fieldRow) {
+        const floating = [];
+        fieldRow.querySelectorAll('div, ul, section').forEach((el) => {
+          if (!isElementVisible(el) || el.contains(inputEl)) return;
+          const st = window.getComputedStyle(el);
+          const r = el.getBoundingClientRect();
+          if (
+            (st.position === 'absolute' || st.position === 'fixed' || Number(st.zIndex) > 0) &&
+            r.height >= 40 &&
+            r.width >= 110
+          ) {
+            floating.push({ el, area: r.width * r.height });
           }
+        });
+        if (floating.length > 0) {
+          floating.sort((a, b) => b.area - a.area);
+          return floating[0].el;
         }
       }
     }
@@ -2477,68 +2600,115 @@
     return null;
   }
 
+  function resolveClickableOptionTarget(leafEl, scope) {
+    if (!leafEl) return null;
+    const clickable = leafEl.closest(
+      'label, button, [role="option"], [role="menuitem"], [role="button"], li, [tabindex], [class*="Cell__cell" i]'
+    );
+    if (clickable && scope.contains(clickable) && clickable !== scope) {
+      return clickable;
+    }
+    // Walk up 1–2 levels in case a styled div row wraps the leaf span + checkbox/radio
+    let cur = leafEl;
+    for (let i = 0; i < 3 && cur && cur.parentElement && cur.parentElement !== scope; i++) {
+      const parent = cur.parentElement;
+      if (parent.querySelector('input[type="checkbox"], input[type="radio"]')) {
+        return parent;
+      }
+      if (window.getComputedStyle(parent).cursor === 'pointer') {
+        return parent;
+      }
+      cur = parent;
+    }
+    return leafEl;
+  }
+
   function findMatchingDropdownOption(scope, targetText, allowSizePrefix = false) {
     if (!scope || !targetText) return null;
     const target = cleanText(targetText).toLowerCase();
     if (!target) return null;
 
-    const candidates = Array.from(
-      scope.querySelectorAll(
-        '[role="option"], [role="menuitem"], [role="button"], li, label, button, [class*="Cell__cell" i]'
-      )
+    // Scan visible leaf-like text elements inside the open dropdown so we match exact option labels
+    // even when Vinted renders custom divs, radio rows, checkbox rows, or 2-line condition descriptions.
+    const nodes = Array.from(
+      scope.querySelectorAll('span, div, p, h2, h3, h4, strong, label, button, li, a')
     ).filter((el) => isElementVisible(el) && !el.closest(`[${RELIST_UI_ATTR}="1"]`));
 
-    let exactMatch = null;
-    let titleMatch = null;
-    let prefixMatch = null;
+    let exactLeaf = null;
+    let sizePrefixLeaf = null;
+    let startsWithLeaf = null;
 
-    for (const el of candidates) {
-      // Skip wrapper nodes that contain many option items
-      if (el.querySelectorAll('li, [role="option"]').length > 1) continue;
+    for (const el of nodes) {
+      // Only consider leaf elements or tiny wrappers with no block sub-lists
+      if (el.querySelector('ul, li, input, button, [role="option"]')) continue;
+      if (el.children.length > 2) continue;
 
-      const fullText = cleanText(el.textContent || '').toLowerCase();
-      if (!fullText || fullText.length > 180) continue;
+      const text = cleanText(el.textContent || '').toLowerCase();
+      if (!text || text.length > 90) continue;
 
-      if (fullText === target) {
-        exactMatch = el;
+      if (text === target) {
+        exactLeaf = el;
         break;
       }
 
-      const titleChild = el.querySelector(
-        '[class*="Cell__title" i], [class*="title" i], h3, h4, strong, span'
-      );
-      const firstText = cleanText(titleChild ? titleChild.textContent : '').toLowerCase();
-      if (!titleMatch && firstText === target) {
-        titleMatch = el;
-      }
-
-      if (allowSizePrefix && !prefixMatch) {
-        const firstToken = (firstText || fullText).split(/\s*\/\s*|\s*\(/)[0].trim();
+      if (allowSizePrefix && !sizePrefixLeaf) {
+        const firstToken = text.split(/\s*\/\s*|\s*\(/)[0].trim();
         if (firstToken === target) {
-          prefixMatch = el;
+          sizePrefixLeaf = el;
         }
       }
 
-      if (!prefixMatch && (fullText.startsWith(`${target} `) || fullText.startsWith(`${target}/`))) {
-        prefixMatch = el;
+      if (!startsWithLeaf && (text.startsWith(`${target} `) || text.startsWith(`${target}/`))) {
+        startsWithLeaf = el;
       }
     }
 
-    return exactMatch || titleMatch || prefixMatch;
+    const chosenLeaf = exactLeaf || sizePrefixLeaf || startsWithLeaf;
+    return chosenLeaf ? resolveClickableOptionTarget(chosenLeaf, scope) : null;
   }
 
-  function closeOpenDropdown(inputEl) {
+  async function clickOptionElement(optEl) {
+    if (!optEl) return false;
+    const checkOrRadio = optEl.querySelector('input[type="checkbox"], input[type="radio"]');
+    if (checkOrRadio) {
+      if (checkOrRadio.checked) {
+        return true;
+      }
+      triggerRealClick(optEl);
+      await sleepMs(90);
+      if (!checkOrRadio.checked) {
+        triggerRealClick(checkOrRadio);
+        await sleepMs(90);
+      }
+      return true;
+    }
+    triggerRealClick(optEl);
+    await sleepMs(100);
+    return true;
+  }
+
+  async function closeOpenDropdown(inputEl) {
     try {
       if (inputEl) {
         inputEl.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
         inputEl.blur();
       }
       document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
-      const heading = document.querySelector('main h1, main h2');
-      if (heading) heading.click();
+      const neutralTarget =
+        document.querySelector('main h1, main h2, header') || document.body;
+      const opts = { bubbles: true, cancelable: true, view: window };
+      try {
+        neutralTarget.dispatchEvent(new PointerEvent('pointerdown', opts));
+      } catch {
+        // Ignore
+      }
+      neutralTarget.dispatchEvent(new MouseEvent('mousedown', opts));
+      neutralTarget.dispatchEvent(new MouseEvent('mouseup', opts));
+      neutralTarget.dispatchEvent(new MouseEvent('click', opts));
     } catch {
       // Ignore
     }
+    await sleepMs(200);
   }
 
   async function selectVintedCategoryDropdown(draft) {
@@ -2563,50 +2733,46 @@
     );
     if (!catInput) return false;
 
-    // Check if Vinted already auto-selected the matching category
     const currentVal = cleanText(catInput.value || '').toLowerCase();
     const leafTarget = cleanText(steps[steps.length - 1]).toLowerCase();
     if (currentVal && currentVal === leafTarget) {
       return true;
     }
 
-    catInput.click();
-    await sleepMs(260);
+    let scope = await openAndCaptureDropdown(catInput);
+    if (!scope) {
+      await closeOpenDropdown(catInput);
+      return false;
+    }
 
     let clickedAny = false;
     for (const stepText of steps) {
-      let scope = findOpenDropdownScope(catInput);
-      if (!scope) {
-        catInput.click();
-        await sleepMs(220);
-        scope = findOpenDropdownScope(catInput);
+      scope = findOpenDropdownScope(catInput) || scope;
+      if (!scope || !isElementVisible(scope)) {
+        scope = await openAndCaptureDropdown(catInput);
+        if (!scope) break;
       }
-      if (!scope) break;
 
       const opt = findMatchingDropdownOption(scope, stepText, false);
       if (!opt) {
-        // Also try matching leaf directly if Vinted shows suggested categories
         if (stepText !== steps[steps.length - 1]) {
           const leafOpt = findMatchingDropdownOption(scope, steps[steps.length - 1], false);
           if (leafOpt) {
-            leafOpt.click();
+            await clickOptionElement(leafOpt);
             clickedAny = true;
-            await sleepMs(280);
+            await sleepMs(260);
             break;
           }
         }
         continue;
       }
-      opt.click();
+      await clickOptionElement(opt);
       clickedAny = true;
       await sleepMs(260);
     }
 
-    if (!clickedAny) {
-      closeOpenDropdown(catInput);
-      return false;
-    }
-    return true;
+    await closeOpenDropdown(catInput);
+    return clickedAny;
   }
 
   async function selectVintedSingleDropdown(selectors, placeholderPatterns, targetValue, options = {}) {
@@ -2616,44 +2782,43 @@
 
     const targetLower = cleanText(targetValue).toLowerCase();
     const currentVal = cleanText(input.value || '').toLowerCase();
-    if (currentVal && (currentVal === targetLower || (options.allowSizePrefix && currentVal.split('/')[0].trim() === targetLower))) {
+    if (
+      currentVal &&
+      (currentVal === targetLower ||
+        (options.allowSizePrefix && currentVal.split(/\s*\/\s*|\s*\(/)[0].trim() === targetLower))
+    ) {
       return true;
     }
 
-    input.click();
-    await sleepMs(240);
-
-    let scope = findOpenDropdownScope(input);
+    let scope = await openAndCaptureDropdown(input);
     if (!scope) {
-      input.focus();
-      input.click();
-      await sleepMs(260);
-      scope = findOpenDropdownScope(input);
+      await closeOpenDropdown(input);
+      return false;
     }
-    if (!scope) return false;
 
     if (options.searchable) {
       const searchBox =
-        scope.querySelector('input[type="text"], input[type="search"], input:not([type="checkbox"]):not([type="radio"])') ||
-        (!input.readOnly ? input : null);
-      if (searchBox && searchBox !== input) {
+        scope.querySelector(
+          'input[type="text"], input[type="search"], input:not([type="checkbox"]):not([type="radio"]):not([type="hidden"])'
+        ) || (!input.readOnly ? input : null);
+      if (searchBox) {
         setReactFormValue(searchBox, targetValue);
-        await sleepMs(450);
-      } else if (searchBox === input) {
-        setReactFormValue(input, targetValue);
-        await sleepMs(450);
+        await sleepMs(550);
       }
       scope = findOpenDropdownScope(input) || scope;
     }
 
     const opt = findMatchingDropdownOption(scope, targetValue, Boolean(options.allowSizePrefix));
     if (opt) {
-      opt.click();
-      await sleepMs(220);
+      await clickOptionElement(opt);
+      await sleepMs(180);
+      if (findOpenDropdownScope(input)) {
+        await closeOpenDropdown(input);
+      }
       return true;
     }
 
-    closeOpenDropdown(input);
+    await closeOpenDropdown(input);
     return false;
   }
 
@@ -2664,34 +2829,24 @@
     const input = findRelistFormInput(selectors, placeholderPatterns);
     if (!input) return false;
 
-    input.click();
-    await sleepMs(260);
-
-    let scope = findOpenDropdownScope(input);
+    let scope = await openAndCaptureDropdown(input);
     if (!scope) {
-      input.focus();
-      input.click();
-      await sleepMs(260);
-      scope = findOpenDropdownScope(input);
+      await closeOpenDropdown(input);
+      return false;
     }
-    if (!scope) return false;
 
     let selectedCount = 0;
     for (const val of list) {
       scope = findOpenDropdownScope(input) || scope;
       const opt = findMatchingDropdownOption(scope, val, false);
       if (opt) {
-        const checkbox = opt.querySelector('input[type="checkbox"]');
-        if (!checkbox || !checkbox.checked) {
-          opt.click();
-          await sleepMs(200);
-        }
+        await clickOptionElement(opt);
+        await sleepMs(160);
         selectedCount++;
       }
     }
 
-    closeOpenDropdown(input);
-    await sleepMs(160);
+    await closeOpenDropdown(input);
     return selectedCount > 0;
   }
 
