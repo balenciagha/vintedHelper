@@ -2623,25 +2623,49 @@
     return leafEl;
   }
 
+  function normalizeSizeToken(raw) {
+    const base = cleanText(raw || '')
+      .toLowerCase()
+      .split(/\s*\/\s*|\s*\(/)[0]
+      .trim();
+    const stripped = base.replace(/^(?:eu|uk|us|pl|fr|it|rozmiar|size)\s+/i, '').trim();
+    return { base, stripped };
+  }
+
   function findMatchingDropdownOption(scope, targetText, allowSizePrefix = false) {
     if (!scope || !targetText) return null;
     const target = cleanText(targetText).toLowerCase();
     if (!target) return null;
 
-    // Scan visible leaf-like text elements inside the open dropdown so we match exact option labels
-    // even when Vinted renders custom divs, radio rows, checkbox rows, or 2-line condition descriptions.
+    const targetNorm = allowSizePrefix ? normalizeSizeToken(target) : null;
+
+    // Scan visible option/text elements inside the open dropdown so we match exact option labels
+    // even when Vinted renders custom divs, pill buttons, radio labels, checkbox rows, or 2-line descriptions.
     const nodes = Array.from(
-      scope.querySelectorAll('span, div, p, h2, h3, h4, strong, label, button, li, a')
+      scope.querySelectorAll(
+        'button, label, [role="option"], [role="menuitem"], [role="button"], li, span, div, p, h2, h3, h4, strong, a'
+      )
     ).filter((el) => isElementVisible(el) && !el.closest(`[${RELIST_UI_ATTR}="1"]`));
 
     let exactLeaf = null;
-    let sizePrefixLeaf = null;
+    let sizeBaseLeaf = null;
+    let sizeStrippedLeaf = null;
     let startsWithLeaf = null;
 
     for (const el of nodes) {
-      // Only consider leaf elements or tiny wrappers with no block sub-lists
-      if (el.querySelector('ul, li, input, button, [role="option"]')) continue;
-      if (el.children.length > 2) continue;
+      // Skip large wrapper containers that hold multiple choices
+      if (el.querySelector('ul, ol')) continue;
+      if (el.querySelectorAll('li, [role="option"], input[type="radio"], input[type="checkbox"]').length > 1) {
+        continue;
+      }
+      if (
+        el.tagName !== 'BUTTON' &&
+        el.tagName !== 'LABEL' &&
+        el.tagName !== 'LI' &&
+        el.children.length > 2
+      ) {
+        continue;
+      }
 
       const text = cleanText(el.textContent || '').toLowerCase();
       if (!text || text.length > 90) continue;
@@ -2651,10 +2675,18 @@
         break;
       }
 
-      if (allowSizePrefix && !sizePrefixLeaf) {
-        const firstToken = text.split(/\s*\/\s*|\s*\(/)[0].trim();
-        if (firstToken === target) {
-          sizePrefixLeaf = el;
+      if (allowSizePrefix && targetNorm) {
+        const optNorm = normalizeSizeToken(text);
+        if (!sizeBaseLeaf && optNorm.base && targetNorm.base && optNorm.base === targetNorm.base) {
+          sizeBaseLeaf = el;
+        }
+        if (
+          !sizeStrippedLeaf &&
+          optNorm.stripped &&
+          targetNorm.stripped &&
+          optNorm.stripped === targetNorm.stripped
+        ) {
+          sizeStrippedLeaf = el;
         }
       }
 
@@ -2663,7 +2695,7 @@
       }
     }
 
-    const chosenLeaf = exactLeaf || sizePrefixLeaf || startsWithLeaf;
+    const chosenLeaf = exactLeaf || sizeBaseLeaf || sizeStrippedLeaf || startsWithLeaf;
     return chosenLeaf ? resolveClickableOptionTarget(chosenLeaf, scope) : null;
   }
 
@@ -2808,10 +2840,18 @@
       scope = findOpenDropdownScope(input) || scope;
     }
 
-    const opt = findMatchingDropdownOption(scope, targetValue, Boolean(options.allowSizePrefix));
+    let opt = null;
+    const maxOptionChecks = options.allowSizePrefix ? 6 : 2;
+    for (let check = 0; check < maxOptionChecks; check++) {
+      scope = findOpenDropdownScope(input) || scope;
+      opt = findMatchingDropdownOption(scope, targetValue, Boolean(options.allowSizePrefix));
+      if (opt) break;
+      await sleepMs(240);
+    }
+
     if (opt) {
       await clickOptionElement(opt);
-      await sleepMs(180);
+      await sleepMs(200);
       if (findOpenDropdownScope(input)) {
         await closeOpenDropdown(input);
       }
