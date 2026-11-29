@@ -10,6 +10,7 @@
     FALLBACK_PLN_RATES,
     normalizeSettings,
     normalizeQueryKey,
+    simplifyQueryForPortal,
     isValidHttpUrl,
     parsePriceText,
     formatPln
@@ -888,6 +889,7 @@
           type: 'OPEN_PORTAL_SEARCH',
           portalId,
           query: trimmed,
+          vintedOrigin: location.origin,
           modeOverride
         },
         () => {
@@ -1032,6 +1034,85 @@
     updatePriceBarSummary(bar, query, portals);
   }
 
+  function getCurrentVintedItemId() {
+    const match = location.pathname.match(/^\/items\/(\d+)/i);
+    return match ? match[1] : '';
+  }
+
+  async function fetchSimilarVintedPricesSameOrigin(bar, fullQuery, token) {
+    const simplified = simplifyQueryForPortal('vinted', fullQuery);
+    if (!simplified || simplified.length < 2) {
+      return;
+    }
+
+    const currentItemId = getCurrentVintedItemId();
+    const apiUrl = `${location.origin}/api/v2/catalog/items?search_text=${encodeURIComponent(simplified)}&per_page=24`;
+
+    try {
+      const resp = await fetch(apiUrl, {
+        method: 'GET',
+        credentials: 'same-origin',
+        headers: {
+          Accept: 'application/json, text/plain, */*'
+        }
+      });
+      if (!resp.ok) {
+        return;
+      }
+      const data = await resp.json();
+      const items = data && Array.isArray(data.items) ? data.items : [];
+      if (items.length === 0) {
+        return;
+      }
+
+      const parsedPrices = [];
+      for (const item of items) {
+        if (!item) continue;
+        if (currentItemId && String(item.id) === currentItemId) continue;
+
+        let amount = null;
+        let currency = 'PLN';
+
+        if (item.price && typeof item.price === 'object') {
+          amount = parseFloat(item.price.amount);
+          currency = (item.price.currency_code || 'PLN').toUpperCase();
+        } else if (typeof item.price === 'string' || typeof item.price === 'number') {
+          amount = parseFloat(item.price);
+          currency = (item.currency || 'PLN').toUpperCase();
+        }
+
+        if (Number.isFinite(amount) && amount > 1 && amount < 250000) {
+          parsedPrices.push({ amount, currency });
+        }
+      }
+
+      if (parsedPrices.length === 0 || token !== activeFetchToken || !bar.isConnected) {
+        return;
+      }
+
+      chrome.runtime.sendMessage(
+        {
+          type: 'REPORT_PORTAL_PRICES',
+          portalId: 'vinted',
+          query: fullQuery,
+          prices: parsedPrices
+        },
+        (response) => {
+          void chrome.runtime.lastError;
+          if (token !== activeFetchToken || !bar.isConnected) {
+            return;
+          }
+          if (response && response.ok && response.stats) {
+            localPriceStats.set(getStatsCacheKey('vinted', fullQuery), response.stats);
+            applyPriceBadgesToBar(bar, fullQuery);
+          }
+        }
+      );
+    } catch {
+      // Silently ignore if Vinted blocks or changes API; clicking Vinted pill still reads catalog DOM
+    }
+  }
+
   function requestPriceEstimates(bar, query, force = false) {
     const cleaned = cleanText(query);
     if (!cleaned || cleaned.length < 2) {
@@ -1057,6 +1138,19 @@
       }
     }
     applyPriceBadgesToBar(bar, cleaned, loadingSet);
+
+    const shouldFetchVinted =
+      portalIds.includes('vinted') &&
+      (force || settings.autoFetchPrices) &&
+      (force || !localPriceStats.has(getStatsCacheKey('vinted', cleaned)));
+
+    if (shouldFetchVinted) {
+      fetchSimilarVintedPricesSameOrigin(bar, cleaned, token).finally(() => {
+        if (token === activeFetchToken && bar.isConnected) {
+          applyPriceBadgesToBar(bar, cleaned);
+        }
+      });
+    }
 
     try {
       chrome.runtime.sendMessage(
@@ -1303,6 +1397,136 @@
     host.appendChild(btn);
   }
 
+  const VINTED_CATALOG_BANNER_ID = 'vinted-portal-price-banner';
+  let catalogBannerDismissed = false;
+  let lastCatalogReportKey = '';
+  let lastCatalogReportCount = 0;
+
+  function isVintedCompCatalogPage() {
+    if (!/^\/catalog/i.test(location.pathname)) {
+      return false;
+    }
+    const params = new URLSearchParams(location.search);
+    return params.get('vh_cmp') === '1' && Boolean((params.get('search_text') || '').trim());
+  }
+
+  function renderVintedCatalogSummaryBanner(stats) {
+    if (catalogBannerDismissed || !stats || !settings.enabled || !settings.showPriceBar) {
+      return;
+    }
+
+    let banner = document.getElementById(VINTED_CATALOG_BANNER_ID);
+    if (!banner) {
+      banner = document.createElement('div');
+      banner.id = VINTED_CATALOG_BANNER_ID;
+      banner.className = 'vinted-portal-banner';
+      document.documentElement.appendChild(banner);
+    }
+
+    banner.classList.toggle('is-dark', Boolean(settings.vintedDarkMode));
+
+    const vintedPortal = PRICE_PORTALS.find((p) => p.id === 'vinted');
+    const iconHtml = vintedPortal && vintedPortal.iconSvg ? vintedPortal.iconSvg : '';
+    const minStr = Math.round(stats.min).toLocaleString('pl-PL');
+    const maxStr = Math.round(stats.max).toLocaleString('pl-PL');
+
+    banner.innerHTML = `
+      <div class="vinted-portal-banner__header">
+        <div class="vinted-portal-banner__brand">
+          <span class="vinted-portal-banner__pill vinted-portal-banner__pill--vinted">
+            <span class="vinted-portal-banner__icon">${iconHtml}</span>
+            <span>Vinted</span>
+          </span>
+          <span class="vinted-portal-banner__count">${stats.count} ofert</span>
+        </div>
+        <button type="button" class="vinted-portal-banner__close" title="Zamknij podsumowanie" aria-label="Zamknij">×</button>
+      </div>
+      <div class="vinted-portal-banner__hero">
+        <span class="vinted-portal-banner__hero-label">Średnia rynkowa</span>
+        <strong class="vinted-portal-banner__avg">~${formatPln(stats.average)}</strong>
+      </div>
+      <div class="vinted-portal-banner__stats">
+        <span class="vinted-portal-banner__stat">Zakres cen</span>
+        <span class="vinted-portal-banner__stat"><strong>${minStr}–${maxStr} zł</strong></span>
+      </div>
+    `;
+
+    const closeBtn = banner.querySelector('.vinted-portal-banner__close');
+    if (closeBtn) {
+      closeBtn.addEventListener('click', () => {
+        catalogBannerDismissed = true;
+        banner.remove();
+      });
+    }
+  }
+
+  function syncVintedCatalogCompBanner() {
+    if (!isVintedCompCatalogPage()) {
+      const existing = document.getElementById(VINTED_CATALOG_BANNER_ID);
+      if (existing) existing.remove();
+      return;
+    }
+
+    const params = new URLSearchParams(location.search);
+    const searchText = cleanText(params.get('search_text') || '');
+    if (!searchText) {
+      return;
+    }
+
+    const cards = document.querySelectorAll(
+      '[data-testid*="product-item" i], [data-testid*="grid-item" i], .feed-grid__item, [class*="new-item-box"]'
+    );
+    const prices = [];
+    const seenCards = new Set();
+
+    for (const card of cards) {
+      if (prices.length >= 30) break;
+      const root = card.closest('.feed-grid__item') || card;
+      if (seenCards.has(root)) continue;
+      seenCards.add(root);
+
+      const priceEl =
+        root.querySelector('[data-testid*="price-text" i]') ||
+        root.querySelector('[data-testid*="price" i]');
+      const raw = cleanText(priceEl ? priceEl.textContent : '');
+      const parsed = parsePriceText(raw, 'PLN', true);
+      if (parsed) {
+        prices.push(parsed);
+      }
+    }
+
+    if (prices.length === 0) {
+      return;
+    }
+
+    const key = searchText.toLowerCase();
+    if (key === lastCatalogReportKey && Math.abs(prices.length - lastCatalogReportCount) < 2) {
+      return;
+    }
+
+    lastCatalogReportKey = key;
+    lastCatalogReportCount = prices.length;
+
+    try {
+      chrome.runtime.sendMessage(
+        {
+          type: 'REPORT_PORTAL_PRICES',
+          portalId: 'vinted',
+          query: searchText,
+          prices
+        },
+        (response) => {
+          void chrome.runtime.lastError;
+          if (response && response.ok && response.stats) {
+            renderVintedCatalogSummaryBanner(response.stats);
+          }
+        }
+      );
+    } catch {
+      // Ignore
+    }
+  }
+
   function scanPage() {
     scanScheduled = false;
 
@@ -1313,6 +1537,7 @@
 
     cleanupButtonsBySettings();
     syncPriceBar();
+    syncVintedCatalogCompBanner();
 
     const images = document.querySelectorAll('img');
     for (const img of images) {

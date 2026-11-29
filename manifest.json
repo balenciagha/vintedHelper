@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "Vinted Helper",
-  "version": "1.7.4",
-  "description": "Rozpoznawaj rzeczy z Vinted po zdjęciu w Google Lens (EN), sprawdzaj średnie ceny na eBay, Grailed, Depop i Vestiaire oraz włączaj Dark Mode.",
+  "version": "1.8.0",
+  "description": "Rozpoznawaj rzeczy z Vinted po zdjęciu w Google Lens (EN), sprawdzaj średnie ceny podobnych ofert na Vinted, eBay, Grailed, Depop i Vestiaire oraz włączaj Dark Mode.",
   "permissions": [
     "storage",
     "contextMenus"
@@ -65,7 +65,8 @@
         "src/content.js"
       ],
       "css": [
-        "src/content.css"
+        "src/content.css",
+        "src/portal-reader.css"
       ],
       "run_at": "document_idle"
     },

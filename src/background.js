@@ -1014,7 +1014,7 @@ async function openGoogleLens(imageUrl, options = {}) {
 }
 
 async function openPortalSearch(portalId, query, options = {}) {
-  const portalUrl = buildPortalUrl(portalId, query);
+  const portalUrl = buildPortalUrl(portalId, query, options.vintedOrigin);
   if (!portalUrl) {
     return { ok: false, error: 'Nieprawidłowy portal lub puste zapytanie.' };
   }
@@ -1089,6 +1089,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (message.type === 'OPEN_PORTAL_SEARCH') {
     openPortalSearch(message.portalId, message.query, {
       modeOverride: message.modeOverride,
+      vintedOrigin: message.vintedOrigin,
       tabId: sender && sender.tab ? sender.tab.id : undefined,
       windowId: sender && sender.tab ? sender.tab.windowId : undefined,
       tabIndex: sender && sender.tab ? sender.tab.index : undefined

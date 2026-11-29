@@ -64,6 +64,12 @@
   line-height: 1;
 }
 
+.vinted-portal-banner__pill--vinted {
+  background: #e6f4f5;
+  border-color: #b4dce0;
+  color: #006670;
+}
+
 .vinted-portal-banner__pill--ebay-sold {
   background: #e7f6ec;
   border-color: #b7e3c5;
@@ -236,6 +242,12 @@
 .vinted-portal-banner.is-dark .vinted-portal-banner__close:hover {
   background: #14363a;
   border-color: #46c8d3;
+  color: #7ee7ef;
+}
+
+.vinted-portal-banner.is-dark .vinted-portal-banner__pill--vinted {
+  background: #14363a;
+  border-color: #1f5b63;
   color: #7ee7ef;
 }
 

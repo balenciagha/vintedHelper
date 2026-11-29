@@ -1,6 +1,21 @@
 (function initShared(root) {
   const PRICE_PORTALS = Object.freeze([
     Object.freeze({
+      id: 'vinted',
+      label: 'Vinted',
+      title: 'Sprawdź podobne oferty i ceny na Vinted',
+      accent: 'vinted',
+      supportsBackgroundFetch: true,
+      iconSvg:
+        '<svg viewBox="0 0 20 20" width="15" height="15" aria-hidden="true"><rect width="20" height="20" rx="5" fill="#007782"/><path d="M5.7 5.8 9.2 14.3c.3.7 1.3.7 1.6 0l3.5-8.5" fill="none" stroke="#ffffff" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+      buildUrl: (q, origin) => {
+        const base = origin && /^https:\/\/[^/]*vinted\.[a-z.]+$/i.test(origin)
+          ? origin
+          : 'https://www.vinted.pl';
+        return `${base}/catalog?search_text=${encodeURIComponent(q)}&vh_cmp=1`;
+      }
+    }),
+    Object.freeze({
       id: 'ebaySold',
       label: 'eBay Sold',
       title: 'Sprawdź sprzedane oferty na eBay (realne ceny)',
@@ -272,7 +287,7 @@
       return cleaned;
     }
 
-    // Grailed, Depop, and Vestiaire use strict AND matching: keep core brand + model words
+    // Grailed, Depop, Vestiaire, and Vinted use strict AND matching: keep core brand + model words
     const maxWords = portalId === 'grailed' ? 5 : 4;
     const rawWords = cleaned.split(/\s+/);
     const deduped = [];
@@ -313,7 +328,7 @@
     return words.slice(0, words.length - 1).join(' ');
   }
 
-  function buildPortalUrl(portalId, query) {
+  function buildPortalUrl(portalId, query, origin) {
     const cleaned = simplifyQueryForPortal(portalId, query);
     if (!cleaned) {
       return null;
@@ -322,7 +337,7 @@
     if (!portal) {
       return null;
     }
-    return portal.buildUrl(cleaned);
+    return portal.buildUrl(cleaned, origin);
   }
 
   function isValidHttpUrl(value) {

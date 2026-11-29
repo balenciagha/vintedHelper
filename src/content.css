@@ -485,6 +485,12 @@ html.vinted-lens--disabled .vinted-price-bar {
   opacity: 0.72;
 }
 
+.vinted-price-pill--vinted {
+  background: #e6f4f5;
+  border-color: #b4dce0;
+  color: #006670;
+}
+
 .vinted-price-pill--ebay-sold {
   background: #e7f6ec;
   border-color: #b7e3c5;
@@ -530,7 +536,8 @@ html.vinted-lens--dark-mode canvas,
 html.vinted-lens--dark-mode iframe,
 html.vinted-lens--dark-mode [style*="background-image"],
 html.vinted-lens--dark-mode .vinted-lens-btn,
-html.vinted-lens--dark-mode .vinted-price-bar {
+html.vinted-lens--dark-mode .vinted-price-bar,
+html.vinted-lens--dark-mode .vinted-portal-banner {
   filter: invert(1) hue-rotate(180deg);
 }
 
@@ -538,7 +545,8 @@ html.vinted-lens--dark-mode .vinted-price-bar {
 html.vinted-lens--dark-mode [style*="background-image"] img,
 html.vinted-lens--dark-mode .vinted-lens-btn img,
 html.vinted-lens--dark-mode .vinted-price-bar img,
-html.vinted-lens--dark-mode .vinted-price-bar svg {
+html.vinted-lens--dark-mode .vinted-price-bar svg,
+html.vinted-lens--dark-mode .vinted-portal-banner svg {
   filter: none !important;
 }
 
@@ -640,6 +648,12 @@ html.vinted-lens--dark-mode .vinted-price-verdict--expensive {
 html.vinted-lens--dark-mode .vinted-price-pill__price {
   background: rgba(0, 0, 0, 0.35);
   color: #ffffff;
+}
+
+html.vinted-lens--dark-mode .vinted-price-pill--vinted {
+  background: #14363a;
+  border-color: #1f5b63;
+  color: #7ee7ef;
 }
 
 html.vinted-lens--dark-mode .vinted-price-pill--ebay-sold {
