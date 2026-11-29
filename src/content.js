@@ -21,6 +21,7 @@
   const IMG_BOUND_ATTR = 'data-vinted-lens-bound';
   const OWN_IMG_ATTR = 'data-vinted-lens-own';
   const PRICE_BAR_ATTR = 'data-vinted-lens-price-bar';
+  const RELIST_UI_ATTR = 'data-vinted-relist-ui';
   const MIN_PHOTO_EDGE = 88;
   const LOGO_ICON_URL = chrome.runtime.getURL('icons/h-mark.png');
 
@@ -462,6 +463,11 @@
       img.removeAttribute(IMG_BOUND_ATTR);
     });
     removePriceBar();
+    removeRelistUi();
+  }
+
+  function removeRelistUi() {
+    document.querySelectorAll(`[${RELIST_UI_ATTR}="1"]`).forEach((el) => el.remove());
   }
 
   function removePriceBar() {
@@ -1595,6 +1601,925 @@
     }
   }
 
+  // =========================================================
+  // Relist ("Wystaw ponownie") for own closet & own listings
+  // =========================================================
+  const RELIST_PANEL_ID = 'vinted-relist-assistant';
+  const RELIST_DELETE_BANNER_ID = 'vinted-relist-delete-banner';
+  let relistAutofillStartedForUrl = '';
+  let relistPostPublishCheckedForUrl = '';
+  let relistDeleteHighlightAppliedForUrl = '';
+
+  const RELIST_ICON_SVG =
+    '<svg viewBox="0 0 20 20" width="14" height="14" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" d="M16.2 10a6.2 6.2 0 1 1-1.5-4.05M16.2 3.8v2.9h-2.9"/></svg>';
+
+  function isNewItemPage() {
+    return /^\/items\/new\/?$/i.test(location.pathname);
+  }
+
+  function isOwnItemPage() {
+    if (!isItemDetailPage()) {
+      return false;
+    }
+    const itemId = getCurrentVintedItemId();
+    if (itemId && document.querySelector(`a[href*="/items/${itemId}/edit"]`)) {
+      return true;
+    }
+    if (
+      document.querySelector(
+        'a[href*="/items/"][href*="/edit"], [data-testid*="edit-item" i], [data-testid*="delete-item" i], [data-testid*="bump-item" i]'
+      )
+    ) {
+      return true;
+    }
+    return false;
+  }
+
+  function isOwnProfilePage() {
+    if (!/^\/member\//i.test(location.pathname)) {
+      return false;
+    }
+    if (/^\/member\/(?:register|login|signup)/i.test(location.pathname)) {
+      return false;
+    }
+    if (
+      document.querySelector(
+        'a[href*="/settings/profile"], a[href*="/member/general/settings"], [data-testid*="edit-profile" i]'
+      )
+    ) {
+      return true;
+    }
+    const main = document.querySelector('main') || document.body;
+    if (!main) {
+      return false;
+    }
+    const actionEls = main.querySelectorAll('a, button');
+    for (const el of actionEls) {
+      const text = cleanText(el.textContent || '').toLowerCase();
+      if (
+        text === 'edytuj profil' ||
+        text === 'edit profile' ||
+        text === 'podbij szafę' ||
+        text === 'dodaj przedmiot'
+      ) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  function extractItemIdFromHref(href) {
+    if (!href) return '';
+    const match = href.match(/\/items\/(\d+)/i);
+    return match ? match[1] : '';
+  }
+
+  function normalizePriceInputValue(rawPrice) {
+    if (typeof rawPrice === 'number' && Number.isFinite(rawPrice)) {
+      return Number.isInteger(rawPrice) ? String(rawPrice) : rawPrice.toFixed(2);
+    }
+    if (typeof rawPrice === 'string') {
+      const cleaned = rawPrice.replace(/[^\d.,]/g, '').replace(',', '.');
+      const num = parseFloat(cleaned);
+      if (Number.isFinite(num) && num > 0) {
+        return Number.isInteger(num) ? String(num) : num.toFixed(2);
+      }
+    }
+    return '';
+  }
+
+  function dedupeHighResVintedPhotos(urls) {
+    const out = [];
+    const seen = new Set();
+    for (const raw of urls || []) {
+      if (!isValidHttpUrl(raw) || !isVintedCdnUrl(raw)) continue;
+      if (/\/(24x24|32x32|40x40|48x48|50x50|64x64|70x70|100x100)\//i.test(raw)) continue;
+      // Normalize query params for deduping while preserving the full signed URL
+      const baseKey = raw.split('?')[0].replace(/\/f800\//i, '/full/');
+      if (seen.has(baseKey)) continue;
+      seen.add(baseKey);
+      out.push(raw);
+      if (out.length >= 20) break;
+    }
+    return out;
+  }
+
+  function scrapeCurrentItemDomForRelist(itemId) {
+    const jsonLd = extractJsonLdProduct();
+    const titleEl =
+      document.querySelector('[data-testid="item-page-summary-plugin"] h1') ||
+      document.querySelector('[data-testid="item-title"]') ||
+      document.querySelector('h1[itemprop="name"]') ||
+      document.querySelector('main h1, h1');
+    const title = cleanText(titleEl ? titleEl.textContent : jsonLd.name || '');
+
+    const descEl =
+      document.querySelector('[itemprop="description"]') ||
+      document.querySelector('[data-testid="item-description"]') ||
+      document.querySelector('[data-testid*="description" i]');
+    const description = descEl ? (descEl.textContent || '').trim() : '';
+
+    const { baseEl } = findVintedItemPriceElements();
+    let price = '';
+    if (baseEl) {
+      const parsed = parsePriceText(cleanText(baseEl.textContent || ''), 'PLN', true);
+      if (parsed && parsed.amount) {
+        price = normalizePriceInputValue(parsed.amount);
+      }
+    }
+
+    const getAttrText = (testIdPart) => {
+      const el = document.querySelector(
+        `[data-testid="item-attributes-${testIdPart}"] [itemprop="name"], [data-testid="item-attributes-${testIdPart}"] a, [data-testid="item-attributes-${testIdPart}"]`
+      );
+      if (!el) return '';
+      const raw = cleanText(el.textContent || '');
+      return raw.replace(/^(?:marka|brand|rozmiar|size|stan|condition|kolor|color)\s*:?\s*/i, '').trim();
+    };
+
+    const brand = getAttrText('brand') || jsonLd.brand || '';
+    const size = getAttrText('size');
+    const condition = getAttrText('status');
+    const color = getAttrText('color');
+
+    let category = '';
+    const crumbs = Array.from(document.querySelectorAll('nav[aria-label*="breadcrumb" i] a, [itemtype*="BreadcrumbList"] [itemprop="name"]'));
+    if (crumbs.length > 0) {
+      category = cleanText(crumbs[crumbs.length - 1].textContent || '');
+    }
+
+    return {
+      itemId,
+      sourceUrl: `${location.origin}/items/${itemId}`,
+      title,
+      description,
+      price,
+      currency: 'PLN',
+      photoUrls: dedupeHighResVintedPhotos(findGalleryPhotoUrls()),
+      brand,
+      category,
+      size,
+      condition,
+      colors: color ? [color] : []
+    };
+  }
+
+  async function fetchItemHtmlFallbackForRelist(itemId) {
+    try {
+      const resp = await fetch(`${location.origin}/items/${itemId}`, {
+        method: 'GET',
+        credentials: 'same-origin'
+      });
+      if (!resp.ok) {
+        return null;
+      }
+      const html = await resp.text();
+      const doc = new DOMParser().parseFromString(html, 'text/html');
+
+      let title = '';
+      let description = '';
+      let price = '';
+      let brand = '';
+      const photos = [];
+
+      const scripts = doc.querySelectorAll('script[type="application/ld+json"]');
+      for (const s of scripts) {
+        try {
+          const parsed = JSON.parse(s.textContent || '');
+          const list = Array.isArray(parsed) ? parsed : [parsed];
+          for (const entry of list) {
+            if (entry && entry['@type'] === 'Product') {
+              if (!title && typeof entry.name === 'string') title = cleanText(entry.name);
+              if (!description && typeof entry.description === 'string') description = entry.description.trim();
+              if (!brand) {
+                if (typeof entry.brand === 'string') brand = cleanText(entry.brand);
+                else if (entry.brand && typeof entry.brand.name === 'string') brand = cleanText(entry.brand.name);
+              }
+              if (!price && entry.offers && entry.offers.price) {
+                price = normalizePriceInputValue(entry.offers.price);
+              }
+              if (Array.isArray(entry.image)) {
+                photos.push(...entry.image);
+              } else if (typeof entry.image === 'string') {
+                photos.push(entry.image);
+              }
+            }
+          }
+        } catch {
+          // Ignore malformed JSON-LD
+        }
+      }
+
+      const ogImg = doc.querySelector('meta[property="og:image"]');
+      if (ogImg && ogImg.getAttribute('content')) {
+        photos.push(ogImg.getAttribute('content'));
+      }
+
+      // Extract full_size_url / f800 gallery photo URLs from serialized page payload if present
+      const imgUrlMatches = html.match(/https:\/\/images\d*\.vinted\.net\/t\/[^"'\s\\<>]+/gi) || [];
+      for (const rawUrl of imgUrlMatches) {
+        const unescaped = rawUrl.replace(/\\u0026/g, '&');
+        if (/\/f800\/|\/full\//i.test(unescaped)) {
+          photos.push(unescaped);
+        }
+      }
+
+      return {
+        itemId,
+        sourceUrl: `${location.origin}/items/${itemId}`,
+        title,
+        description,
+        price,
+        currency: 'PLN',
+        photoUrls: dedupeHighResVintedPhotos(photos),
+        brand,
+        category: '',
+        size: '',
+        condition: '',
+        colors: []
+      };
+    } catch {
+      return null;
+    }
+  }
+
+  async function collectItemRelistData(itemId) {
+    const isCurrent = isItemDetailPage() && getCurrentVintedItemId() === String(itemId);
+    const merged = {
+      itemId: String(itemId),
+      sourceUrl: `${location.origin}/items/${itemId}`,
+      title: '',
+      description: '',
+      price: '',
+      currency: 'PLN',
+      photoUrls: [],
+      brand: '',
+      category: '',
+      size: '',
+      condition: '',
+      colors: []
+    };
+
+    // 1. Same-origin Vinted item API (most complete: description, all full-res photos, attributes)
+    try {
+      const resp = await fetch(`${location.origin}/api/v2/items/${encodeURIComponent(itemId)}`, {
+        method: 'GET',
+        credentials: 'same-origin',
+        headers: { Accept: 'application/json, text/plain, */*' }
+      });
+      if (resp.ok) {
+        const json = await resp.json();
+        const item = (json && json.item) || json;
+        if (item && typeof item === 'object') {
+          if (typeof item.title === 'string') merged.title = cleanText(item.title);
+          if (typeof item.description === 'string') merged.description = item.description.trim();
+
+          if (item.price && typeof item.price === 'object') {
+            merged.price = normalizePriceInputValue(item.price.amount);
+            if (item.price.currency_code) merged.currency = String(item.price.currency_code).toUpperCase();
+          } else if (item.price !== undefined) {
+            merged.price = normalizePriceInputValue(item.price);
+          } else if (item.price_numeric !== undefined) {
+            merged.price = normalizePriceInputValue(item.price_numeric);
+          }
+
+          if (Array.isArray(item.photos)) {
+            const apiPhotos = item.photos
+              .map((p) => (p && (p.full_size_url || p.url || (p.high_resolution && p.high_resolution.url))) || '')
+              .filter(Boolean);
+            merged.photoUrls = dedupeHighResVintedPhotos(apiPhotos);
+          }
+
+          merged.brand = cleanText(
+            item.brand_title ||
+              (item.brand && typeof item.brand === 'object' ? item.brand.title : item.brand) ||
+              ''
+          );
+          merged.category = cleanText(
+            item.catalog_title ||
+              (item.catalog && typeof item.catalog === 'object' ? item.catalog.title : '') ||
+              ''
+          );
+          merged.size = cleanText(
+            item.size_title ||
+              (item.size && typeof item.size === 'object' ? item.size.title : item.size) ||
+              ''
+          );
+          merged.condition = cleanText(item.status || '');
+          const cols = [item.color1, item.color2].filter((c) => typeof c === 'string' && c.trim());
+          merged.colors = cols.map((c) => cleanText(c));
+        }
+      }
+    } catch {
+      // Fall back to DOM / HTML scrape
+    }
+
+    // 2. Fill any missing fields from current page DOM or fetched item HTML
+    const fallback = isCurrent
+      ? scrapeCurrentItemDomForRelist(itemId)
+      : (!merged.title || !merged.description || merged.photoUrls.length === 0)
+        ? await fetchItemHtmlFallbackForRelist(itemId)
+        : null;
+
+    if (fallback) {
+      if (!merged.title && fallback.title) merged.title = fallback.title;
+      if (!merged.description && fallback.description) merged.description = fallback.description;
+      if (!merged.price && fallback.price) merged.price = fallback.price;
+      if (merged.photoUrls.length === 0 && fallback.photoUrls.length > 0) {
+        merged.photoUrls = fallback.photoUrls;
+      }
+      if (!merged.brand && fallback.brand) merged.brand = fallback.brand;
+      if (!merged.category && fallback.category) merged.category = fallback.category;
+      if (!merged.size && fallback.size) merged.size = fallback.size;
+      if (!merged.condition && fallback.condition) merged.condition = fallback.condition;
+      if (merged.colors.length === 0 && fallback.colors.length > 0) merged.colors = fallback.colors;
+    }
+
+    return merged;
+  }
+
+  async function handleRelistClick(itemId, btn, event) {
+    event.preventDefault();
+    event.stopPropagation();
+    event.stopImmediatePropagation();
+
+    if (!itemId || btn.dataset.busy === '1') {
+      return;
+    }
+
+    btn.dataset.busy = '1';
+    const labelEl = btn.querySelector('.vinted-relist-btn__label');
+    const originalText = labelEl ? labelEl.textContent : 'Wystaw ponownie';
+    if (labelEl) labelEl.textContent = 'Pobieram…';
+    btn.classList.add('is-loading');
+
+    try {
+      const draft = await collectItemRelistData(itemId);
+      chrome.runtime.sendMessage(
+        {
+          type: 'START_RELIST_ITEM',
+          draft,
+          vintedOrigin: location.origin
+        },
+        () => {
+          void chrome.runtime.lastError;
+          btn.dataset.busy = '0';
+          btn.classList.remove('is-loading');
+          if (labelEl) labelEl.textContent = originalText;
+        }
+      );
+    } catch {
+      btn.dataset.busy = '0';
+      btn.classList.remove('is-loading');
+      if (labelEl) labelEl.textContent = originalText;
+    }
+  }
+
+  function createRelistButton(itemId, variant) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = `vinted-relist-btn vinted-relist-btn--${variant}`;
+    btn.setAttribute(RELIST_UI_ATTR, '1');
+    btn.dataset.relistItemId = String(itemId);
+    btn.title = 'Otwiera formularz „Sprzedaj” z automatycznie uzupełnionymi zdjęciami, tytułem, opisem i ceną';
+    btn.innerHTML = `<span class="vinted-relist-btn__icon">${RELIST_ICON_SVG}</span><span class="vinted-relist-btn__label">Wystaw ponownie</span>`;
+
+    const swallow = (e) => {
+      e.stopPropagation();
+    };
+    btn.addEventListener('pointerdown', swallow, true);
+    btn.addEventListener('mousedown', swallow, true);
+    btn.addEventListener('click', (e) => handleRelistClick(itemId, btn, e), true);
+    return btn;
+  }
+
+  function syncOwnItemRelistButton() {
+    if (!isOwnItemPage()) {
+      document.querySelectorAll('.vinted-relist-btn--item').forEach((el) => el.remove());
+      return;
+    }
+
+    const itemId = getCurrentVintedItemId();
+    if (!itemId) return;
+
+    const existing = document.querySelector('.vinted-relist-btn--item');
+    if (existing && existing.dataset.relistItemId === itemId) {
+      return;
+    }
+    if (existing) {
+      existing.remove();
+    }
+
+    const editLink =
+      document.querySelector(`a[href*="/items/${itemId}/edit"]`) ||
+      document.querySelector('a[href*="/items/"][href*="/edit"]') ||
+      document.querySelector('[data-testid*="edit-item" i]');
+
+    const btn = createRelistButton(itemId, 'item');
+
+    if (editLink && editLink.parentElement) {
+      editLink.parentElement.insertAdjacentElement('afterend', btn);
+      return;
+    }
+
+    const priceBar = document.querySelector(`[${PRICE_BAR_ATTR}="1"]`);
+    if (priceBar) {
+      priceBar.insertAdjacentElement('beforebegin', btn);
+      return;
+    }
+
+    const anchor = findPriceBarAnchor();
+    if (anchor) {
+      anchor.node.insertAdjacentElement(anchor.position, btn);
+    }
+  }
+
+  function syncOwnProfileRelistButtons() {
+    if (!isOwnProfilePage()) {
+      document.querySelectorAll('.vinted-relist-btn--card').forEach((el) => el.remove());
+      return;
+    }
+
+    const main = document.querySelector('main') || document.body;
+    if (!main) return;
+
+    const itemLinks = main.querySelectorAll('a[href*="/items/"]');
+    const handledCards = new Set();
+
+    for (const link of itemLinks) {
+      const itemId = extractItemIdFromHref(link.getAttribute('href') || '');
+      if (!itemId) continue;
+
+      const card =
+        link.closest('.feed-grid__item') ||
+        link.closest('[data-testid*="product-item" i]') ||
+        link.closest('[data-testid*="grid-item" i]') ||
+        link.closest('[class*="new-item-box"]');
+      if (!card || handledCards.has(card)) continue;
+      handledCards.add(card);
+
+      if (card.querySelector('.vinted-relist-btn--card')) {
+        continue;
+      }
+
+      const btn = createRelistButton(itemId, 'card');
+      card.appendChild(btn);
+    }
+  }
+
+  function setReactFormValue(el, value) {
+    if (!el || value === undefined || value === null || value === '') {
+      return false;
+    }
+    const strVal = String(value);
+    const proto =
+      el.tagName === 'TEXTAREA'
+        ? HTMLTextAreaElement.prototype
+        : HTMLInputElement.prototype;
+    const setter = Object.getOwnPropertyDescriptor(proto, 'value');
+    const lastValue = el.value;
+    if (setter && typeof setter.set === 'function') {
+      setter.set.call(el, strVal);
+    } else {
+      el.value = strVal;
+    }
+    if (el._valueTracker) {
+      el._valueTracker.setValue(lastValue);
+    }
+    el.dispatchEvent(new Event('input', { bubbles: true }));
+    el.dispatchEvent(new Event('change', { bubbles: true }));
+    el.dispatchEvent(new Event('blur', { bubbles: true }));
+    return true;
+  }
+
+  function dataUrlToFileObj(dataUrl, filename, mimeType) {
+    const parts = dataUrl.split(',');
+    const byteString = atob(parts[1] || '');
+    const bytes = new Uint8Array(byteString.length);
+    for (let i = 0; i < byteString.length; i++) {
+      bytes[i] = byteString.charCodeAt(i);
+    }
+    return new File([bytes], filename, { type: mimeType || 'image/jpeg', lastModified: Date.now() });
+  }
+
+  function fetchRelistPhotoViaBg(imageUrl) {
+    return new Promise((resolve) => {
+      try {
+        chrome.runtime.sendMessage({ type: 'FETCH_RELIST_PHOTO', imageUrl }, (resp) => {
+          void chrome.runtime.lastError;
+          resolve(resp && resp.ok && resp.dataUrl ? resp : null);
+        });
+      } catch {
+        resolve(null);
+      }
+    });
+  }
+
+  function escapeHtml(str) {
+    return String(str || '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+  }
+
+  function renderRelistAssistantPanel(draft, statusState) {
+    let panel = document.getElementById(RELIST_PANEL_ID);
+    if (!panel) {
+      panel = document.createElement('aside');
+      panel.id = RELIST_PANEL_ID;
+      panel.className = 'vinted-relist-panel';
+      panel.setAttribute(RELIST_UI_ATTR, '1');
+      document.documentElement.appendChild(panel);
+    }
+    panel.classList.toggle('is-dark', Boolean(settings.vintedDarkMode));
+
+    const paramRows = [];
+    if (draft.category) paramRows.push(['Kategoria', draft.category]);
+    if (draft.brand) paramRows.push(['Marka', draft.brand]);
+    if (draft.size) paramRows.push(['Rozmiar', draft.size]);
+    if (draft.condition) paramRows.push(['Stan', draft.condition]);
+    if (Array.isArray(draft.colors) && draft.colors.length > 0) {
+      paramRows.push(['Kolor', draft.colors.join(', ')]);
+    }
+
+    const totalPhotos = Array.isArray(draft.photoUrls) ? draft.photoUrls.length : 0;
+    const photoStatusLabel =
+      totalPhotos === 0
+        ? 'Brak zdjęć'
+        : statusState.photosUploaded > 0
+          ? `Zdjęcia (${statusState.photosUploaded}/${totalPhotos})`
+          : `Ładuję zdjęcia (0/${totalPhotos})…`;
+
+    const checkItems = [
+      { ok: statusState.photosUploaded > 0, label: photoStatusLabel },
+      { ok: statusState.titleFilled, label: 'Tytuł' },
+      { ok: statusState.descFilled, label: 'Opis' },
+      { ok: statusState.priceFilled, label: draft.price ? `Cena (${draft.price})` : 'Cena' }
+    ];
+
+    const checksHtml = checkItems
+      .map(
+        (c) =>
+          `<span class="vinted-relist-panel__chip ${c.ok ? 'is-ok' : ''}">${c.ok ? '✓' : '…'} ${escapeHtml(c.label)}</span>`
+      )
+      .join('');
+
+    const paramsHtml =
+      paramRows.length > 0
+        ? `<div class="vinted-relist-panel__params">
+            <div class="vinted-relist-panel__params-title">Uzupełnij na formularzu (parametry oryginału):</div>
+            ${paramRows
+              .map(
+                ([k, v]) =>
+                  `<div class="vinted-relist-panel__param-row"><span>${escapeHtml(k)}</span><strong>${escapeHtml(v)}</strong></div>`
+              )
+              .join('')}
+          </div>`
+        : '';
+
+    panel.innerHTML = `
+      <div class="vinted-relist-panel__header">
+        <div class="vinted-relist-panel__brand">
+          <span class="vinted-relist-panel__badge">${RELIST_ICON_SVG}<span>Wystaw ponownie</span></span>
+        </div>
+        <button type="button" class="vinted-portal-banner__close" data-relist-close="1" title="Zamknij" aria-label="Zamknij">×</button>
+      </div>
+      <div class="vinted-relist-panel__checks">${checksHtml}</div>
+      ${paramsHtml}
+      <div class="vinted-relist-panel__footer">
+        <button type="button" class="vinted-relist-panel__btn" data-relist-refill="1">↻ Wypełnij ponownie</button>
+        <a class="vinted-relist-panel__link" href="${escapeHtml(draft.sourceUrl)}" target="_blank" rel="noopener">Oryginał ↗</a>
+      </div>
+      <div class="vinted-relist-panel__hint">Po kliknięciu „Dodaj” pojawi się przycisk do usunięcia starego ogłoszenia.</div>
+    `;
+
+    const closeBtn = panel.querySelector('[data-relist-close="1"]');
+    if (closeBtn) {
+      closeBtn.addEventListener('click', () => panel.remove());
+    }
+    const refillBtn = panel.querySelector('[data-relist-refill="1"]');
+    if (refillBtn) {
+      refillBtn.addEventListener('click', () => {
+        runRelistFormAutofill(draft, true);
+      });
+    }
+  }
+
+  async function runRelistFormAutofill(draft, skipPhotosIfDone = false) {
+    const statusState = {
+      photosUploaded: skipPhotosIfDone ? (draft.photoUrls || []).length : 0,
+      titleFilled: false,
+      descFilled: false,
+      priceFilled: false
+    };
+
+    renderRelistAssistantPanel(draft, statusState);
+
+    const fillTextFields = () => {
+      const titleInput =
+        document.querySelector('input[name="title"]') ||
+        document.querySelector('input#title') ||
+        document.querySelector('[data-testid="title--input"]') ||
+        document.querySelector('input[data-testid*="title" i]');
+      if (titleInput && draft.title && !statusState.titleFilled) {
+        statusState.titleFilled = setReactFormValue(titleInput, draft.title);
+      }
+
+      const descInput =
+        document.querySelector('textarea[name="description"]') ||
+        document.querySelector('textarea#description') ||
+        document.querySelector('[data-testid="description--input"]') ||
+        document.querySelector('textarea[data-testid*="description" i]');
+      if (descInput && draft.description && !statusState.descFilled) {
+        statusState.descFilled = setReactFormValue(descInput, draft.description);
+      }
+
+      const priceInput =
+        document.querySelector('input[name="price"]') ||
+        document.querySelector('input#price') ||
+        document.querySelector('[data-testid="price--input"]') ||
+        document.querySelector('input[data-testid*="price" i]');
+      if (priceInput && draft.price && !statusState.priceFilled) {
+        statusState.priceFilled = setReactFormValue(priceInput, draft.price);
+      }
+
+      renderRelistAssistantPanel(draft, statusState);
+    };
+
+    // Wait briefly for Vinted's /items/new form inputs to hydrate, then fill text fields
+    for (let attempt = 0; attempt < 16; attempt++) {
+      fillTextFields();
+      if (
+        (statusState.titleFilled || !draft.title) &&
+        (statusState.descFilled || !draft.description) &&
+        (statusState.priceFilled || !draft.price)
+      ) {
+        break;
+      }
+      await new Promise((r) => setTimeout(r, 300));
+    }
+
+    // Upload photos into Vinted's photo <input type="file">
+    if (!skipPhotosIfDone && Array.isArray(draft.photoUrls) && draft.photoUrls.length > 0) {
+      let fileInput = null;
+      for (let attempt = 0; attempt < 15; attempt++) {
+        fileInput =
+          document.querySelector('main input[type="file"][accept*="image" i]') ||
+          document.querySelector('input[type="file"][accept*="image" i]') ||
+          document.querySelector('main input[type="file"]');
+        if (fileInput) break;
+        await new Promise((r) => setTimeout(r, 250));
+      }
+
+      if (fileInput) {
+        const files = [];
+        for (let i = 0; i < draft.photoUrls.length; i++) {
+          const imgResp = await fetchRelistPhotoViaBg(draft.photoUrls[i]);
+          if (imgResp && imgResp.dataUrl) {
+            const ext = (imgResp.mimeType || '').includes('png')
+              ? 'png'
+              : (imgResp.mimeType || '').includes('webp')
+                ? 'webp'
+                : 'jpg';
+            files.push(dataUrlToFileObj(imgResp.dataUrl, `vinted-relist-${i + 1}.${ext}`, imgResp.mimeType));
+            statusState.photosUploaded = files.length;
+            renderRelistAssistantPanel(draft, statusState);
+          }
+        }
+
+        if (files.length > 0) {
+          try {
+            const dt = new DataTransfer();
+            for (const f of files) {
+              dt.items.add(f);
+            }
+            const filesDesc = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'files');
+            if (filesDesc && typeof filesDesc.set === 'function') {
+              filesDesc.set.call(fileInput, dt.files);
+            } else {
+              fileInput.files = dt.files;
+            }
+            fileInput.dispatchEvent(new Event('input', { bubbles: true }));
+            fileInput.dispatchEvent(new Event('change', { bubbles: true }));
+          } catch {
+            // Ignore DataTransfer errors
+          }
+        }
+      }
+    }
+
+    // Re-ensure text fields weren't wiped during photo upload hydration
+    setTimeout(fillTextFields, 600);
+
+    try {
+      chrome.runtime.sendMessage({ type: 'UPDATE_RELIST_DRAFT', patch: { stage: 'filled' } }, () => {
+        void chrome.runtime.lastError;
+      });
+    } catch {
+      // Ignore
+    }
+  }
+
+  function syncNewItemRelistAutofill() {
+    if (!isNewItemPage()) {
+      const existingPanel = document.getElementById(RELIST_PANEL_ID);
+      if (existingPanel) existingPanel.remove();
+      return;
+    }
+
+    const params = new URLSearchParams(location.search);
+    if (params.get('vh_relist') !== '1') {
+      return;
+    }
+
+    if (relistAutofillStartedForUrl === location.href) {
+      return;
+    }
+    relistAutofillStartedForUrl = location.href;
+
+    try {
+      chrome.runtime.sendMessage({ type: 'GET_RELIST_DRAFT' }, (resp) => {
+        void chrome.runtime.lastError;
+        if (resp && resp.ok && resp.draft) {
+          runRelistFormAutofill(resp.draft, false);
+        }
+      });
+    } catch {
+      // Ignore
+    }
+  }
+
+  async function tryDeleteOldVintedListing(itemId) {
+    const csrfMeta = document.querySelector('meta[name="csrf-token"]');
+    const csrfToken = csrfMeta ? csrfMeta.getAttribute('content') || '' : '';
+    const headers = {
+      Accept: 'application/json, text/plain, */*',
+      'X-Requested-With': 'XMLHttpRequest'
+    };
+    if (csrfToken) {
+      headers['X-CSRF-Token'] = csrfToken;
+    }
+
+    try {
+      const resp = await fetch(`${location.origin}/api/v2/items/${encodeURIComponent(itemId)}`, {
+        method: 'DELETE',
+        credentials: 'same-origin',
+        headers
+      });
+      return resp.ok;
+    } catch {
+      return false;
+    }
+  }
+
+  function renderPostPublishDeleteBanner(draft) {
+    let banner = document.getElementById(RELIST_DELETE_BANNER_ID);
+    if (!banner) {
+      banner = document.createElement('div');
+      banner.id = RELIST_DELETE_BANNER_ID;
+      banner.className = 'vinted-portal-banner vinted-relist-delete-banner';
+      banner.setAttribute(RELIST_UI_ATTR, '1');
+      document.documentElement.appendChild(banner);
+    }
+    banner.classList.toggle('is-dark', Boolean(settings.vintedDarkMode));
+
+    banner.innerHTML = `
+      <div class="vinted-portal-banner__header">
+        <div class="vinted-portal-banner__brand">
+          <span class="vinted-portal-banner__pill vinted-portal-banner__pill--vinted">
+            <span class="vinted-portal-banner__icon">${RELIST_ICON_SVG}</span>
+            <span>Wystawiono ponownie</span>
+          </span>
+        </div>
+        <button type="button" class="vinted-portal-banner__close" data-relist-del-close="1" title="Zamknij" aria-label="Zamknij">×</button>
+      </div>
+      <div class="vinted-relist-delete__text">
+        Nowe ogłoszenie jest już dodane. Czy chcesz usunąć stare ogłoszenie, żeby uniknąć duplikatu?
+      </div>
+      ${draft.title ? `<div class="vinted-relist-delete__item">${escapeHtml(draft.title)}</div>` : ''}
+      <div class="vinted-relist-delete__actions">
+        <button type="button" class="vinted-relist-delete__btn vinted-relist-delete__btn--danger" data-relist-del-confirm="1">Usuń stare ogłoszenie</button>
+        <button type="button" class="vinted-relist-delete__btn" data-relist-del-keep="1">Zostaw oba</button>
+      </div>
+    `;
+
+    const clearAndClose = () => {
+      try {
+        chrome.runtime.sendMessage({ type: 'CLEAR_RELIST_DRAFT' }, () => {
+          void chrome.runtime.lastError;
+        });
+      } catch {
+        // Ignore
+      }
+      banner.remove();
+    };
+
+    const closeBtn = banner.querySelector('[data-relist-del-close="1"]');
+    const keepBtn = banner.querySelector('[data-relist-del-keep="1"]');
+    const deleteBtn = banner.querySelector('[data-relist-del-confirm="1"]');
+
+    if (closeBtn) closeBtn.addEventListener('click', clearAndClose);
+    if (keepBtn) keepBtn.addEventListener('click', clearAndClose);
+
+    if (deleteBtn) {
+      deleteBtn.addEventListener('click', async () => {
+        deleteBtn.disabled = true;
+        deleteBtn.textContent = 'Usuwam…';
+        const deleted = await tryDeleteOldVintedListing(draft.itemId);
+        try {
+          chrome.runtime.sendMessage({ type: 'CLEAR_RELIST_DRAFT' }, () => {
+            void chrome.runtime.lastError;
+          });
+        } catch {
+          // Ignore
+        }
+        if (deleted) {
+          const textBox = banner.querySelector('.vinted-relist-delete__text');
+          const actionsBox = banner.querySelector('.vinted-relist-delete__actions');
+          if (textBox) textBox.textContent = '✓ Stare ogłoszenie zostało usunięte.';
+          if (actionsBox) actionsBox.remove();
+          setTimeout(() => {
+            if (banner.isConnected) banner.remove();
+          }, 3500);
+        } else {
+          // Fallback: open the old listing and highlight Vinted's native Delete button
+          const oldUrl = `${draft.sourceUrl}${draft.sourceUrl.includes('?') ? '&' : '?'}vh_delete_old=1`;
+          try {
+            chrome.runtime.sendMessage({ type: 'OPEN_OLD_ITEM_FOR_DELETE', url: oldUrl }, () => {
+              void chrome.runtime.lastError;
+            });
+          } catch {
+            window.open(oldUrl, '_blank');
+          }
+          banner.remove();
+        }
+      });
+    }
+  }
+
+  function syncPostPublishRelistPrompt() {
+    if (isNewItemPage()) {
+      return;
+    }
+
+    const params = new URLSearchParams(location.search);
+    if (params.get('vh_delete_old') === '1' && isItemDetailPage()) {
+      if (relistDeleteHighlightAppliedForUrl !== location.href) {
+        relistDeleteHighlightAppliedForUrl = location.href;
+        const buttons = Array.from(document.querySelectorAll('button, a'));
+        const deleteBtn =
+          document.querySelector('[data-testid*="delete-item" i]') ||
+          buttons.find((b) => /^(?:usuń|delete)$/i.test(cleanText(b.textContent || '')));
+        if (deleteBtn) {
+          deleteBtn.classList.add('vinted-relist-delete-highlight');
+          deleteBtn.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        }
+      }
+      return;
+    }
+
+    if (relistPostPublishCheckedForUrl === location.href) {
+      return;
+    }
+    relistPostPublishCheckedForUrl = location.href;
+
+    const currentItemId = getCurrentVintedItemId();
+    try {
+      chrome.runtime.sendMessage({ type: 'GET_RELIST_DRAFT' }, (resp) => {
+        void chrome.runtime.lastError;
+        const draft = resp && resp.ok ? resp.draft : null;
+        if (!draft || draft.stage !== 'filled') {
+          return;
+        }
+        // Only prompt in the exact tab where the relisted item was published
+        if (typeof draft.relistTabId === 'number' && resp.senderTabId !== draft.relistTabId) {
+          return;
+        }
+        // Do not prompt if we're looking at the old item itself
+        if (currentItemId && String(currentItemId) === String(draft.itemId)) {
+          return;
+        }
+        if (isItemDetailPage() || /^\/member\//i.test(location.pathname)) {
+          renderPostPublishDeleteBanner(draft);
+        }
+      });
+    } catch {
+      // Ignore
+    }
+  }
+
+  function syncRelistFeature() {
+    if (!settings.enabled || !settings.showRelistButton) {
+      removeRelistUi();
+      return;
+    }
+    syncOwnItemRelistButton();
+    syncOwnProfileRelistButtons();
+    syncNewItemRelistAutofill();
+    syncPostPublishRelistPrompt();
+  }
+
   function scanPage() {
     scanScheduled = false;
 
@@ -1606,6 +2531,7 @@
     cleanupButtonsBySettings();
     syncPriceBar();
     syncVintedCatalogCompBanner();
+    syncRelistFeature();
 
     const images = document.querySelectorAll('img');
     for (const img of images) {
@@ -1663,7 +2589,8 @@
             if (
               node.nodeType === Node.ELEMENT_NODE &&
               !node.hasAttribute(BTN_ATTR) &&
-              !node.hasAttribute(PRICE_BAR_ATTR)
+              !node.hasAttribute(PRICE_BAR_ATTR) &&
+              !node.hasAttribute(RELIST_UI_ATTR)
             ) {
               scheduleScan();
               return;
@@ -1715,7 +2642,9 @@
         }
         if (
           e.target instanceof Element &&
-          (e.target.closest(`[${BTN_ATTR}="1"]`) || e.target.closest(`[${PRICE_BAR_ATTR}="1"]`))
+          (e.target.closest(`[${BTN_ATTR}="1"]`) ||
+            e.target.closest(`[${PRICE_BAR_ATTR}="1"]`) ||
+            e.target.closest(`[${RELIST_UI_ATTR}="1"]`))
         ) {
           return;
         }

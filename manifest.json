@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "Vinted Helper",
-  "version": "1.9.5",
-  "description": "Rozpoznawaj rzeczy z Vinted po zdjęciu w Google Lens (EN), sprawdzaj średnie ceny podobnych ofert na Vinted, eBay, Grailed, Depop i Vestiaire oraz włączaj Dark Mode.",
+  "version": "1.10.0",
+  "description": "Rozpoznawaj rzeczy z Vinted po zdjęciu w Google Lens (EN), porównuj ceny na Vinted, eBay, Grailed, Depop i Vestiaire, wystawiaj ponownie ogłoszenia oraz włączaj Dark Mode.",
   "permissions": [
     "storage",
     "contextMenus"
@@ -11,6 +11,7 @@
     "https://*.ebay.com/*",
     "https://*.ebay.pl/*",
     "https://*.ebay.de/*",
+    "https://*.vinted.net/*",
     "https://api.nbp.pl/*"
   ],
   "icons": {

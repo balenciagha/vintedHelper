@@ -21,12 +21,14 @@ const SESSION_VINTED_TABS_KEY = 'vintedActiveVintedTabs';
 const SESSION_LENS_SESSIONS_KEY = 'vintedLensIdentifySessions';
 const SESSION_LENS_NAME_CACHE_KEY = 'vintedLensNameCache';
 const SESSION_PORTAL_ORIGINS_KEY = 'vintedPortalOriginQueries';
+const SESSION_RELIST_DRAFT_KEY = 'vintedRelistActiveDraft';
 const LOCAL_RATES_KEY = 'vintedPlnExchangeRates';
 
 const CREATION_GRACE_MS = 550;
 const RETURN_CLOSE_DELAY_MS = 220;
 const PRICE_CACHE_TTL_MS = 15 * 60 * 1000;
 const LENS_SESSION_TTL_MS = 5 * 60 * 1000;
+const RELIST_DRAFT_TTL_MS = 30 * 60 * 1000;
 const AUTO_LENS_TIMEOUT_MS = 15 * 1000;
 const RATES_CACHE_TTL_MS = 12 * 60 * 60 * 1000;
 
@@ -1025,6 +1027,94 @@ async function openPortalSearch(portalId, query, options = {}) {
   return result;
 }
 
+async function getRelistDraft() {
+  try {
+    const data = await chrome.storage.session.get(SESSION_RELIST_DRAFT_KEY);
+    const draft = data[SESSION_RELIST_DRAFT_KEY];
+    if (draft && Date.now() - (draft.createdAt || 0) <= RELIST_DRAFT_TTL_MS) {
+      return draft;
+    }
+    if (draft) {
+      await chrome.storage.session.remove(SESSION_RELIST_DRAFT_KEY);
+    }
+  } catch {
+    // Ignore
+  }
+  return null;
+}
+
+async function saveRelistDraft(draft) {
+  try {
+    if (!draft) {
+      await chrome.storage.session.remove(SESSION_RELIST_DRAFT_KEY);
+      return;
+    }
+    await chrome.storage.session.set({ [SESSION_RELIST_DRAFT_KEY]: draft });
+  } catch {
+    // Ignore
+  }
+}
+
+async function fetchRelistPhotoAsDataUrl(imageUrl) {
+  if (!isValidHttpUrl(imageUrl)) {
+    return { ok: false, error: 'Nieprawidłowy URL zdjęcia.' };
+  }
+  try {
+    const parsed = new URL(imageUrl);
+    if (!/(^|\.)vinted\.net$/i.test(parsed.hostname)) {
+      return { ok: false, error: 'Nieobsługiwana domena zdjęcia.' };
+    }
+    const resp = await fetch(imageUrl, { method: 'GET', cache: 'force-cache' });
+    if (!resp.ok) {
+      return { ok: false, error: `HTTP ${resp.status}` };
+    }
+    const contentType = (resp.headers.get('content-type') || 'image/jpeg').split(';')[0].trim();
+    const buffer = await resp.arrayBuffer();
+    const bytes = new Uint8Array(buffer);
+    let binary = '';
+    const chunkSize = 0x8000;
+    for (let i = 0; i < bytes.length; i += chunkSize) {
+      binary += String.fromCharCode.apply(null, bytes.subarray(i, i + chunkSize));
+    }
+    return {
+      ok: true,
+      mimeType: contentType || 'image/jpeg',
+      dataUrl: `data:${contentType || 'image/jpeg'};base64,${btoa(binary)}`
+    };
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : String(err) };
+  }
+}
+
+async function handleStartRelistItem(draft, vintedOrigin, senderTab) {
+  if (!draft || !draft.itemId) {
+    return { ok: false, error: 'Brak danych ogłoszenia.' };
+  }
+  const base =
+    vintedOrigin && /^https:\/\/[^/]*vinted\.[a-z.]+$/i.test(vintedOrigin)
+      ? vintedOrigin
+      : 'https://www.vinted.pl';
+
+  try {
+    const createdTab = await chrome.tabs.create({
+      url: `${base}/items/new?vh_relist=1`,
+      active: true,
+      windowId: senderTab ? senderTab.windowId : undefined,
+      index: senderTab && typeof senderTab.index === 'number' ? senderTab.index + 1 : undefined
+    });
+
+    const fullDraft = Object.assign({}, draft, {
+      relistTabId: createdTab && typeof createdTab.id === 'number' ? createdTab.id : null,
+      stage: 'filling',
+      createdAt: Date.now()
+    });
+    await saveRelistDraft(fullDraft);
+    return { ok: true, tabId: fullDraft.relistTabId };
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : String(err) };
+  }
+}
+
 chrome.contextMenus.onClicked.addListener(async (info, tab) => {
   if (info.menuItemId !== CONTEXT_MENU_ID || !info.srcUrl) {
     return;
@@ -1119,6 +1209,71 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       sender && sender.tab ? sender.tab.id : undefined
     )
       .then((result) => sendResponse(result))
+      .catch((err) => sendResponse({ ok: false, error: String(err) }));
+    return true;
+  }
+
+  if (message.type === 'START_RELIST_ITEM') {
+    handleStartRelistItem(message.draft, message.vintedOrigin, sender ? sender.tab : null)
+      .then((result) => sendResponse(result))
+      .catch((err) => sendResponse({ ok: false, error: String(err) }));
+    return true;
+  }
+
+  if (message.type === 'GET_RELIST_DRAFT') {
+    getRelistDraft()
+      .then((draft) => {
+        const senderTabId = sender && sender.tab ? sender.tab.id : null;
+        sendResponse({ ok: true, draft, senderTabId });
+      })
+      .catch((err) => sendResponse({ ok: false, error: String(err) }));
+    return true;
+  }
+
+  if (message.type === 'UPDATE_RELIST_DRAFT') {
+    getRelistDraft()
+      .then(async (existing) => {
+        if (!existing) {
+          sendResponse({ ok: false });
+          return;
+        }
+        const updated = Object.assign({}, existing, message.patch || {});
+        await saveRelistDraft(updated);
+        sendResponse({ ok: true, draft: updated });
+      })
+      .catch((err) => sendResponse({ ok: false, error: String(err) }));
+    return true;
+  }
+
+  if (message.type === 'CLEAR_RELIST_DRAFT') {
+    saveRelistDraft(null)
+      .then(() => sendResponse({ ok: true }))
+      .catch((err) => sendResponse({ ok: false, error: String(err) }));
+    return true;
+  }
+
+  if (message.type === 'FETCH_RELIST_PHOTO') {
+    fetchRelistPhotoAsDataUrl(message.imageUrl)
+      .then((result) => sendResponse(result))
+      .catch((err) => sendResponse({ ok: false, error: String(err) }));
+    return true;
+  }
+
+  if (message.type === 'OPEN_OLD_ITEM_FOR_DELETE') {
+    if (!isValidHttpUrl(message.url)) {
+      sendResponse({ ok: false });
+      return false;
+    }
+    chrome.tabs
+      .create({
+        url: message.url,
+        active: true,
+        windowId: sender && sender.tab ? sender.tab.windowId : undefined,
+        index: sender && sender.tab && typeof sender.tab.index === 'number'
+          ? sender.tab.index + 1
+          : undefined
+      })
+      .then(() => sendResponse({ ok: true }))
       .catch((err) => sendResponse({ ok: false, error: String(err) }));
     return true;
   }

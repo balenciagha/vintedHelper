@@ -86,6 +86,7 @@
     showOnFeed: true,
     showOnGallery: true,
     showPriceBar: true,
+    showRelistButton: true,
     autoIdentifyWithLens: true,
     autoFetchPrices: true,
     enabledPortals: DEFAULT_ENABLED_PORTALS,
@@ -148,6 +149,7 @@
     merged.showOnFeed = Boolean(merged.showOnFeed);
     merged.showOnGallery = Boolean(merged.showOnGallery);
     merged.showPriceBar = Boolean(merged.showPriceBar);
+    merged.showRelistButton = Boolean(merged.showRelistButton);
     merged.autoIdentifyWithLens = Boolean(merged.autoIdentifyWithLens);
     merged.autoFetchPrices = Boolean(merged.autoFetchPrices);
 

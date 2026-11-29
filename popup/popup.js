@@ -15,6 +15,7 @@
     showOnGallery: document.getElementById('showOnGallery'),
     buttonVisibility: document.getElementById('buttonVisibility'),
     showPriceBar: document.getElementById('showPriceBar'),
+    showRelistButton: document.getElementById('showRelistButton'),
     autoIdentifyRow: document.getElementById('auto-identify-row'),
     autoIdentifyWithLens: document.getElementById('autoIdentifyWithLens'),
     autoFetchRow: document.getElementById('auto-fetch-row'),
@@ -23,6 +24,7 @@
     badgePortals: document.getElementById('badge-portals'),
     badgeMode: document.getElementById('badge-mode'),
     badgeLang: document.getElementById('badge-lang'),
+    badgeRelist: document.getElementById('badge-relist'),
     accordions: Array.from(document.querySelectorAll('details.accordion[data-group="settings"]')),
     status: document.getElementById('status')
   };
@@ -90,6 +92,9 @@
       };
       els.badgeLang.textContent = langMap[settings.lensLanguage] || 'EN / US';
     }
+    if (els.badgeRelist) {
+      els.badgeRelist.textContent = settings.showRelistButton ? 'Wł.' : 'Wył.';
+    }
   }
 
   function updateVisibilityStates(settings) {
@@ -116,6 +121,7 @@
     els.showOnGallery.checked = settings.showOnGallery;
     els.buttonVisibility.value = settings.buttonVisibility;
     els.showPriceBar.checked = settings.showPriceBar;
+    els.showRelistButton.checked = settings.showRelistButton;
     els.autoIdentifyWithLens.checked = settings.autoIdentifyWithLens;
     els.autoFetchPrices.checked = settings.autoFetchPrices;
 
@@ -145,6 +151,7 @@
       showOnGallery: els.showOnGallery.checked,
       buttonVisibility: els.buttonVisibility.value,
       showPriceBar: els.showPriceBar.checked,
+      showRelistButton: els.showRelistButton.checked,
       autoIdentifyWithLens: els.autoIdentifyWithLens.checked,
       autoFetchPrices: els.autoFetchPrices.checked,
       enabledPortals
@@ -188,6 +195,7 @@
   els.showOnGallery.addEventListener('change', save);
   els.buttonVisibility.addEventListener('change', save);
   els.showPriceBar.addEventListener('change', save);
+  els.showRelistButton.addEventListener('change', save);
   els.autoIdentifyWithLens.addEventListener('change', save);
   els.autoFetchPrices.addEventListener('change', save);
 })();

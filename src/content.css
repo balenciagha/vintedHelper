@@ -116,7 +116,8 @@ html.vinted-lens--hover-only .vinted-lens-btn:focus-visible {
 
 /* Disabled mode */
 html.vinted-lens--disabled .vinted-lens-btn,
-html.vinted-lens--disabled .vinted-price-bar {
+html.vinted-lens--disabled .vinted-price-bar,
+html.vinted-lens--disabled [data-vinted-relist-ui="1"] {
   display: none !important;
 }
 
@@ -565,7 +566,9 @@ html.vinted-lens--dark-mode iframe,
 html.vinted-lens--dark-mode [style*="background-image"],
 html.vinted-lens--dark-mode .vinted-lens-btn,
 html.vinted-lens--dark-mode .vinted-price-bar,
-html.vinted-lens--dark-mode .vinted-portal-banner {
+html.vinted-lens--dark-mode .vinted-portal-banner,
+html.vinted-lens--dark-mode .vinted-relist-btn,
+html.vinted-lens--dark-mode .vinted-relist-panel {
   filter: invert(1) hue-rotate(180deg);
 }
 
@@ -574,7 +577,9 @@ html.vinted-lens--dark-mode [style*="background-image"] img,
 html.vinted-lens--dark-mode .vinted-lens-btn img,
 html.vinted-lens--dark-mode .vinted-price-bar img,
 html.vinted-lens--dark-mode .vinted-price-bar svg,
-html.vinted-lens--dark-mode .vinted-portal-banner svg {
+html.vinted-lens--dark-mode .vinted-portal-banner svg,
+html.vinted-lens--dark-mode .vinted-relist-btn svg,
+html.vinted-lens--dark-mode .vinted-relist-panel svg {
   filter: none !important;
 }
 
@@ -712,4 +717,372 @@ html.vinted-lens--dark-mode .vinted-price-pill--vestiaire {
   background: #3b2b14;
   border-color: #6b4c1f;
   color: #fcd34d;
+}
+
+/* =========================================================
+   Relist ("Wystaw ponownie") buttons & assistant UI
+   ========================================================= */
+.vinted-relist-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  border: 1px solid #b4dce0;
+  border-radius: 8px;
+  background: #e6f4f5;
+  color: #006670;
+  font-family: "V-Inter", "V_INTER", "Inter", "Helvetica Neue", Arial, sans-serif;
+  font-weight: 500;
+  line-height: 1;
+  cursor: pointer;
+  user-select: none;
+  box-sizing: border-box;
+  transition: background-color 0.14s ease, border-color 0.14s ease, color 0.14s ease, transform 0.12s ease;
+}
+
+.vinted-relist-btn:hover {
+  background: #007782;
+  border-color: #007782;
+  color: #ffffff;
+}
+
+.vinted-relist-btn:active {
+  transform: scale(0.98);
+}
+
+.vinted-relist-btn.is-loading {
+  opacity: 0.72;
+  pointer-events: none;
+}
+
+.vinted-relist-btn__icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.vinted-relist-btn--item {
+  width: 100%;
+  height: 40px;
+  margin: 8px 0;
+  padding: 0 14px;
+  font-size: 13.5px;
+}
+
+.vinted-relist-btn--card {
+  width: 100%;
+  height: 30px;
+  margin-top: 6px;
+  padding: 0 10px;
+  border-radius: 7px;
+  font-size: 12px;
+}
+
+.vinted-relist-panel {
+  position: fixed;
+  right: 16px;
+  bottom: 16px;
+  z-index: 2147483640;
+  width: 310px;
+  max-width: calc(100vw - 24px);
+  padding: 12px 13px;
+  border: 1px solid #dde4e8;
+  border-radius: 10px;
+  background: #f8fafb;
+  color: #15191c;
+  font-family: "V-Inter", "V_INTER", "Inter", "Helvetica Neue", Arial, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  box-shadow: 0 10px 28px rgba(21, 25, 28, 0.14), 0 2px 6px rgba(21, 25, 28, 0.06);
+  box-sizing: border-box;
+}
+
+.vinted-relist-panel * {
+  box-sizing: border-box;
+  font-family: inherit;
+}
+
+.vinted-relist-panel__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.vinted-relist-panel__badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 10px;
+  border: 1px solid #b4dce0;
+  border-radius: 999px;
+  background: #e6f4f5;
+  color: #006670;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.vinted-relist-panel__checks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-bottom: 10px;
+}
+
+.vinted-relist-panel__chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 8px;
+  border: 1px solid #d5dfe4;
+  border-radius: 999px;
+  background: #ffffff;
+  color: #5a656d;
+  font-size: 11px;
+  font-weight: 500;
+}
+
+.vinted-relist-panel__chip.is-ok {
+  background: #e7f6ec;
+  border-color: #b7e3c5;
+  color: #136f3a;
+}
+
+.vinted-relist-panel__params {
+  padding: 8px 10px;
+  margin-bottom: 10px;
+  border: 1px solid #dce4e8;
+  border-radius: 8px;
+  background: #ffffff;
+}
+
+.vinted-relist-panel__params-title {
+  margin-bottom: 6px;
+  font-size: 11px;
+  color: #5a656d;
+}
+
+.vinted-relist-panel__param-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 2px 0;
+  font-size: 12px;
+  color: #4a5760;
+}
+
+.vinted-relist-panel__param-row strong {
+  color: #15191c;
+  font-weight: 600;
+  text-align: right;
+}
+
+.vinted-relist-panel__footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 7px;
+}
+
+.vinted-relist-panel__btn {
+  height: 28px;
+  padding: 0 10px;
+  border: 1px solid #b4dce0;
+  border-radius: 7px;
+  background: #e6f4f5;
+  color: #006670;
+  font-size: 11.5px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.vinted-relist-panel__btn:hover {
+  background: #007782;
+  border-color: #007782;
+  color: #ffffff;
+}
+
+.vinted-relist-panel__link {
+  font-size: 11.5px;
+  color: #007782;
+  text-decoration: none;
+  font-weight: 500;
+}
+
+.vinted-relist-panel__link:hover {
+  text-decoration: underline;
+}
+
+.vinted-relist-panel__hint {
+  font-size: 11px;
+  color: #6b7780;
+  line-height: 1.35;
+}
+
+.vinted-relist-delete-banner {
+  width: 320px;
+}
+
+.vinted-relist-delete__text {
+  font-size: 12px;
+  color: #4a5760;
+  line-height: 1.4;
+  margin-bottom: 7px;
+}
+
+.vinted-relist-delete__item {
+  padding: 6px 8px;
+  margin-bottom: 10px;
+  border-radius: 7px;
+  background: #ffffff;
+  border: 1px solid #dce4e8;
+  font-size: 12px;
+  font-weight: 600;
+  color: #15191c;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.vinted-relist-delete__actions {
+  display: flex;
+  gap: 7px;
+}
+
+.vinted-relist-delete__btn {
+  flex: 1 1 auto;
+  height: 32px;
+  padding: 0 10px;
+  border: 1px solid #cfd9df;
+  border-radius: 8px;
+  background: #ffffff;
+  color: #4a5760;
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background-color 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+}
+
+.vinted-relist-delete__btn:hover {
+  background: #f0f4f6;
+}
+
+.vinted-relist-delete__btn--danger {
+  background: #fdeceb;
+  border-color: #f5b8b4;
+  color: #c2271d;
+  font-weight: 600;
+}
+
+.vinted-relist-delete__btn--danger:hover {
+  background: #d92d20;
+  border-color: #d92d20;
+  color: #ffffff;
+}
+
+.vinted-relist-delete-highlight {
+  outline: 3px solid #d92d20 !important;
+  outline-offset: 2px;
+  box-shadow: 0 0 0 6px rgba(217, 45, 32, 0.22) !important;
+}
+
+/* Dark mode for Relist UI */
+html.vinted-lens--dark-mode .vinted-relist-btn {
+  background: #14363a;
+  border-color: #1f5b63;
+  color: #7ee7ef;
+}
+
+html.vinted-lens--dark-mode .vinted-relist-btn:hover {
+  background: #007782;
+  border-color: #007782;
+  color: #ffffff;
+}
+
+html.vinted-lens--dark-mode .vinted-relist-panel,
+.vinted-relist-panel.is-dark {
+  background: #1b2126;
+  border-color: #2f3a43;
+  color: #edf2f5;
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.48);
+}
+
+.vinted-relist-panel.is-dark .vinted-relist-panel__badge {
+  background: #14363a;
+  border-color: #1f5b63;
+  color: #7ee7ef;
+}
+
+.vinted-relist-panel.is-dark .vinted-relist-panel__chip {
+  background: #232b31;
+  border-color: #36424c;
+  color: #b4c2cc;
+}
+
+.vinted-relist-panel.is-dark .vinted-relist-panel__chip.is-ok {
+  background: #153523;
+  border-color: #235c3c;
+  color: #86efac;
+}
+
+.vinted-relist-panel.is-dark .vinted-relist-panel__params {
+  background: #12171b;
+  border-color: #2f3a43;
+}
+
+.vinted-relist-panel.is-dark .vinted-relist-panel__params-title,
+.vinted-relist-panel.is-dark .vinted-relist-panel__param-row,
+.vinted-relist-panel.is-dark .vinted-relist-panel__hint {
+  color: #b4c2cc;
+}
+
+.vinted-relist-panel.is-dark .vinted-relist-panel__param-row strong {
+  color: #edf2f5;
+}
+
+.vinted-relist-panel.is-dark .vinted-relist-panel__btn {
+  background: #14363a;
+  border-color: #1f5b63;
+  color: #7ee7ef;
+}
+
+.vinted-relist-panel.is-dark .vinted-relist-panel__btn:hover {
+  background: #007782;
+  border-color: #007782;
+  color: #ffffff;
+}
+
+.vinted-relist-panel.is-dark .vinted-relist-panel__link {
+  color: #46c8d3;
+}
+
+.vinted-portal-banner.is-dark .vinted-relist-delete__text {
+  color: #b4c2cc;
+}
+
+.vinted-portal-banner.is-dark .vinted-relist-delete__item {
+  background: #12171b;
+  border-color: #2f3a43;
+  color: #edf2f5;
+}
+
+.vinted-portal-banner.is-dark .vinted-relist-delete__btn {
+  background: #232b31;
+  border-color: #36424c;
+  color: #d6e0e7;
+}
+
+.vinted-portal-banner.is-dark .vinted-relist-delete__btn--danger {
+  background: #3d1c1b;
+  border-color: #6e2d2b;
+  color: #fca5a5;
+}
+
+.vinted-portal-banner.is-dark .vinted-relist-delete__btn--danger:hover {
+  background: #d92d20;
+  border-color: #d92d20;
+  color: #ffffff;
 }
