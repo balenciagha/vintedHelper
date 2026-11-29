@@ -22,6 +22,7 @@ const SESSION_LENS_SESSIONS_KEY = 'vintedLensIdentifySessions';
 const SESSION_LENS_NAME_CACHE_KEY = 'vintedLensNameCache';
 const SESSION_PORTAL_ORIGINS_KEY = 'vintedPortalOriginQueries';
 const SESSION_RELIST_DRAFT_KEY = 'vintedRelistActiveDraft';
+const SESSION_CLOSE_AFTER_DELETE_KEY = 'vintedCloseAfterDeleteTabs';
 const LOCAL_RATES_KEY = 'vintedPlnExchangeRates';
 
 const CREATION_GRACE_MS = 550;
@@ -853,6 +854,7 @@ chrome.tabs.onRemoved.addListener(async (removedTabId) => {
   await unregisterVintedTab(removedTabId);
   await removeLensIdentifySession(removedTabId);
   await removePortalOriginQuery(removedTabId);
+  await removeCloseAfterDeleteWatch(removedTabId);
 });
 
 async function tryReusePopupWindow(targetUrl, sourceWindowId) {
@@ -1104,6 +1106,7 @@ async function handleStartRelistItem(draft, vintedOrigin, senderTab) {
     });
 
     const fullDraft = Object.assign({}, draft, {
+      sourceTabId: senderTab && typeof senderTab.id === 'number' ? senderTab.id : null,
       relistTabId: createdTab && typeof createdTab.id === 'number' ? createdTab.id : null,
       stage: 'filling',
       createdAt: Date.now()
@@ -1114,6 +1117,94 @@ async function handleStartRelistItem(draft, vintedOrigin, senderTab) {
     return { ok: false, error: err instanceof Error ? err.message : String(err) };
   }
 }
+
+async function saveCloseAfterDeleteWatch(tabId, meta) {
+  if (typeof tabId !== 'number') return;
+  try {
+    const data = await chrome.storage.session.get(SESSION_CLOSE_AFTER_DELETE_KEY);
+    const map = data[SESSION_CLOSE_AFTER_DELETE_KEY] && typeof data[SESSION_CLOSE_AFTER_DELETE_KEY] === 'object'
+      ? data[SESSION_CLOSE_AFTER_DELETE_KEY]
+      : {};
+    map[String(tabId)] = Object.assign({ createdAt: Date.now(), seenItemPage: false }, meta);
+    await chrome.storage.session.set({ [SESSION_CLOSE_AFTER_DELETE_KEY]: map });
+  } catch {
+    // Ignore
+  }
+}
+
+async function getCloseAfterDeleteWatch(tabId) {
+  if (typeof tabId !== 'number') return null;
+  try {
+    const data = await chrome.storage.session.get(SESSION_CLOSE_AFTER_DELETE_KEY);
+    const map = data[SESSION_CLOSE_AFTER_DELETE_KEY] || {};
+    const entry = map[String(tabId)];
+    if (entry && Date.now() - (entry.createdAt || 0) <= 5 * 60 * 1000) {
+      return entry;
+    }
+  } catch {
+    // Ignore
+  }
+  return null;
+}
+
+async function removeCloseAfterDeleteWatch(tabId) {
+  if (typeof tabId !== 'number') return;
+  try {
+    const data = await chrome.storage.session.get(SESSION_CLOSE_AFTER_DELETE_KEY);
+    const map = data[SESSION_CLOSE_AFTER_DELETE_KEY] || {};
+    if (Object.prototype.hasOwnProperty.call(map, String(tabId))) {
+      delete map[String(tabId)];
+      await chrome.storage.session.set({ [SESSION_CLOSE_AFTER_DELETE_KEY]: map });
+    }
+  } catch {
+    // Ignore
+  }
+}
+
+async function finishCloseAfterDelete(tabId) {
+  const watch = await getCloseAfterDeleteWatch(tabId);
+  if (!watch || !watch.seenItemPage) {
+    return { ok: false };
+  }
+  await removeCloseAfterDeleteWatch(tabId);
+
+  // Switch back to the original closet tab (if still open) and refresh it so the deleted item disappears
+  if (typeof watch.sourceTabId === 'number' && watch.sourceTabId !== tabId) {
+    try {
+      await chrome.tabs.update(watch.sourceTabId, { active: true });
+      await chrome.tabs.reload(watch.sourceTabId);
+    } catch {
+      // Source tab may have been closed by user
+    }
+  }
+
+  try {
+    await chrome.tabs.remove(tabId);
+  } catch {
+    // Tab may already be closed
+  }
+  return { ok: true };
+}
+
+chrome.tabs.onUpdated.addListener(async (tabId, changeInfo) => {
+  if (!changeInfo || typeof changeInfo.url !== 'string') {
+    return;
+  }
+  const watch = await getCloseAfterDeleteWatch(tabId);
+  if (!watch) {
+    return;
+  }
+  const isOnOldItem = changeInfo.url.includes(`/items/${watch.itemId}`);
+  if (isOnOldItem) {
+    if (!watch.seenItemPage) {
+      await saveCloseAfterDeleteWatch(tabId, Object.assign({}, watch, { seenItemPage: true }));
+    }
+    return;
+  }
+  if (watch.seenItemPage) {
+    await finishCloseAfterDelete(tabId);
+  }
+});
 
 chrome.contextMenus.onClicked.addListener(async (info, tab) => {
   if (info.menuItemId !== CONTEXT_MENU_ID || !info.srcUrl) {
@@ -1254,6 +1345,40 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
 
   if (message.type === 'FETCH_RELIST_PHOTO') {
     fetchRelistPhotoAsDataUrl(message.imageUrl)
+      .then((result) => sendResponse(result))
+      .catch((err) => sendResponse({ ok: false, error: String(err) }));
+    return true;
+  }
+
+  if (message.type === 'WATCH_CLOSE_AFTER_DELETE') {
+    const tabId = sender && sender.tab ? sender.tab.id : undefined;
+    saveCloseAfterDeleteWatch(tabId, {
+      itemId: String(message.itemId || ''),
+      sourceTabId: typeof message.sourceTabId === 'number' ? message.sourceTabId : null,
+      seenItemPage: Boolean(message.seenItemPage)
+    })
+      .then(() => sendResponse({ ok: true }))
+      .catch((err) => sendResponse({ ok: false, error: String(err) }));
+    return true;
+  }
+
+  if (message.type === 'ARM_CLOSE_AFTER_DELETE') {
+    const tabId = sender && sender.tab ? sender.tab.id : undefined;
+    getCloseAfterDeleteWatch(tabId)
+      .then(async (watch) => {
+        if (watch && String(watch.itemId) === String(message.itemId || '')) {
+          await saveCloseAfterDeleteWatch(tabId, Object.assign({}, watch, { seenItemPage: true }));
+          sendResponse({ ok: true, armed: true });
+        } else {
+          sendResponse({ ok: true, armed: false });
+        }
+      })
+      .catch((err) => sendResponse({ ok: false, error: String(err) }));
+    return true;
+  }
+
+  if (message.type === 'CLOSE_TAB_AFTER_DELETE') {
+    finishCloseAfterDelete(sender && sender.tab ? sender.tab.id : undefined)
       .then((result) => sendResponse(result))
       .catch((err) => sendResponse({ ok: false, error: String(err) }));
     return true;

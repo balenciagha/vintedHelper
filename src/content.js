@@ -1617,6 +1617,7 @@
   let relistDraftQueryInFlight = false;
   let relistLastDraftCheckTs = 0;
   let relistDeleteHighlightAppliedForUrl = '';
+  let armedDeleteCloseItemId = '';
 
   const RELIST_ICON_SVG =
     '<svg viewBox="0 0 20 20" width="14" height="14" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" d="M16.2 10a6.2 6.2 0 1 1-1.5-4.05M16.2 3.8v2.9h-2.9"/></svg>';
@@ -3453,21 +3454,47 @@
       deleteBtn.addEventListener('click', () => {
         relistDeleteBannerDismissed = true;
         relistPendingDeleteDraft = null;
+        const oldUrl = `${draft.sourceUrl}${draft.sourceUrl.includes('?') ? '&' : '?'}vh_delete_old=1`;
+        const goToOld = () => {
+          banner.remove();
+          window.location.href = oldUrl;
+        };
         try {
           chrome.runtime.sendMessage({ type: 'CLEAR_RELIST_DRAFT' }, () => {
             void chrome.runtime.lastError;
           });
+          chrome.runtime.sendMessage(
+            {
+              type: 'WATCH_CLOSE_AFTER_DELETE',
+              itemId: draft.itemId,
+              sourceTabId: draft.sourceTabId,
+              seenItemPage: false
+            },
+            () => {
+              void chrome.runtime.lastError;
+              goToOld();
+            }
+          );
         } catch {
-          // Ignore
+          goToOld();
         }
-        const oldUrl = `${draft.sourceUrl}${draft.sourceUrl.includes('?') ? '&' : '?'}vh_delete_old=1`;
-        banner.remove();
-        window.location.href = oldUrl;
       });
     }
   }
 
   function syncPostPublishRelistPrompt() {
+    if (armedDeleteCloseItemId && !location.pathname.includes(`/items/${armedDeleteCloseItemId}`)) {
+      armedDeleteCloseItemId = '';
+      try {
+        chrome.runtime.sendMessage({ type: 'CLOSE_TAB_AFTER_DELETE' }, () => {
+          void chrome.runtime.lastError;
+        });
+      } catch {
+        // Ignore
+      }
+      return;
+    }
+
     if (isNewItemPage()) {
       const existingDel = document.getElementById(RELIST_DELETE_BANNER_ID);
       if (existingDel) existingDel.remove();
@@ -3478,6 +3505,19 @@
     if (params.get('vh_delete_old') === '1' && isItemDetailPage()) {
       if (relistDeleteHighlightAppliedForUrl !== location.href) {
         relistDeleteHighlightAppliedForUrl = location.href;
+        const itemId = getCurrentVintedItemId();
+        if (itemId) {
+          try {
+            chrome.runtime.sendMessage({ type: 'ARM_CLOSE_AFTER_DELETE', itemId }, (resp) => {
+              void chrome.runtime.lastError;
+              if (resp && resp.ok && resp.armed) {
+                armedDeleteCloseItemId = itemId;
+              }
+            });
+          } catch {
+            // Ignore
+          }
+        }
         const buttons = Array.from(document.querySelectorAll('button, a'));
         const deleteBtn =
           document.querySelector('[data-testid*="delete-item" i]') ||
