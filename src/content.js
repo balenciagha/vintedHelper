@@ -1769,6 +1769,61 @@
     return dedupeHighResVintedPhotos(urls, blockedTokens);
   }
 
+  function extractCleanCategoryPathFromDoc(docRoot, brandName = '') {
+    const categoryPath = [];
+    const brandLower = cleanText(brandName).toLowerCase();
+
+    const pushCrumb = (rawText, href = '') => {
+      const txt = cleanText(rawText);
+      if (!txt || /^(?:strona główna|home|vinted|katalog|catalog|catalogue)$/i.test(txt)) return;
+      if (href && /brand_ids|\/brand\//i.test(href)) return;
+      if (brandLower && txt.toLowerCase().startsWith(`${brandLower} `)) return;
+      if (!categoryPath.includes(txt)) {
+        categoryPath.push(txt);
+      }
+    };
+
+    // 1. DOM breadcrumb links (most reliable for full localized category tree)
+    const domCrumbs = Array.from(
+      docRoot.querySelectorAll(
+        'nav[aria-label*="breadcrumb" i] a, [class*="breadcrumb" i] a, [data-testid*="breadcrumb" i] a, [itemtype*="BreadcrumbList"] a'
+      )
+    );
+    for (const a of domCrumbs) {
+      pushCrumb(a.textContent || '', a.getAttribute('href') || '');
+    }
+
+    // 2. JSON-LD BreadcrumbList (always present in Vinted SSR HTML even when DOM breadcrumbs differ)
+    if (categoryPath.length === 0) {
+      const scripts = docRoot.querySelectorAll('script[type="application/ld+json"]');
+      for (const s of scripts) {
+        try {
+          const parsed = JSON.parse(s.textContent || '');
+          const list = Array.isArray(parsed) ? parsed : [parsed];
+          for (const entry of list) {
+            if (entry && entry['@type'] === 'BreadcrumbList' && Array.isArray(entry.itemListElement)) {
+              for (const item of entry.itemListElement) {
+                const name =
+                  (item && typeof item.name === 'string' && item.name) ||
+                  (item && item.item && typeof item.item.name === 'string' && item.item.name) ||
+                  '';
+                const href =
+                  (item && typeof item.item === 'string' && item.item) ||
+                  (item && item.item && typeof item.item['@id'] === 'string' && item.item['@id']) ||
+                  '';
+                pushCrumb(name, href);
+              }
+            }
+          }
+        } catch {
+          // Ignore malformed JSON-LD
+        }
+      }
+    }
+
+    return categoryPath;
+  }
+
   function scrapeCurrentItemDomForRelist(itemId, blockedTokens) {
     const jsonLd = extractJsonLdProduct();
     const titleEl =
@@ -1815,19 +1870,7 @@
       ? materialRaw.split(/[,/•]+/).map((m) => cleanText(m)).filter(Boolean)
       : [];
 
-    const categoryPath = [];
-    const crumbs = Array.from(
-      document.querySelectorAll(
-        'nav[aria-label*="breadcrumb" i] a, [itemtype*="BreadcrumbList"] [itemprop="name"], [data-testid*="breadcrumb" i] a'
-      )
-    );
-    for (const c of crumbs) {
-      const txt = cleanText(c.textContent || '');
-      if (!txt || /^(?:strona główna|home|vinted)$/i.test(txt)) continue;
-      if (!categoryPath.includes(txt)) {
-        categoryPath.push(txt);
-      }
-    }
+    const categoryPath = extractCleanCategoryPathFromDoc(document, brand);
     const category = categoryPath.length > 0 ? categoryPath[categoryPath.length - 1] : '';
 
     return {
@@ -1978,17 +2021,7 @@
         ? materialText.split(/[,/•]+/).map((m) => cleanText(m)).filter(Boolean)
         : [];
 
-      const categoryPath = [];
-      const docCrumbs = Array.from(
-        doc.querySelectorAll(
-          'nav[aria-label*="breadcrumb" i] a, [itemtype*="BreadcrumbList"] [itemprop="name"], [data-testid*="breadcrumb" i] a'
-        )
-      );
-      for (const c of docCrumbs) {
-        const txt = cleanText(c.textContent || '');
-        if (!txt || /^(?:strona główna|home|vinted)$/i.test(txt)) continue;
-        if (!categoryPath.includes(txt)) categoryPath.push(txt);
-      }
+      const categoryPath = extractCleanCategoryPathFromDoc(doc, brand);
       const category =
         (categoryPath.length > 0 ? categoryPath[categoryPath.length - 1] : '') ||
         matchJsonField('catalog_title');
@@ -2836,7 +2869,7 @@
 
     const currentVal = cleanText(catInput.value || '').toLowerCase();
     const leafTarget = cleanText(steps[steps.length - 1]).toLowerCase();
-    if (currentVal && currentVal === leafTarget) {
+    if (currentVal && (currentVal === leafTarget || currentVal.includes(leafTarget))) {
       return true;
     }
 
@@ -2846,10 +2879,31 @@
       return false;
     }
 
+    // First check if Vinted already lists the exact target leaf under "Sugerowane" at the top
+    const directLeaf = findMatchingDropdownOption(scope, steps[steps.length - 1], false);
+    if (directLeaf) {
+      await clickOptionElement(directLeaf);
+      await sleepMs(320);
+      if (cleanText(catInput.value || '')) {
+        if (findOpenDropdownScope(catInput)) {
+          await closeOpenDropdown(catInput);
+        }
+        return true;
+      }
+    }
+
     let clickedAny = false;
     for (const stepText of steps) {
+      // Stop immediately once Vinted accepted a leaf category and closed the dropdown
+      if (clickedAny && cleanText(catInput.value || '') && !findOpenDropdownScope(catInput)) {
+        return true;
+      }
+
       scope = findOpenDropdownScope(catInput) || scope;
       if (!scope || !isElementVisible(scope)) {
+        if (cleanText(catInput.value || '')) {
+          return true;
+        }
         scope = await openAndCaptureDropdown(catInput);
         if (!scope) break;
       }
@@ -2861,19 +2915,23 @@
           if (leafOpt) {
             await clickOptionElement(leafOpt);
             clickedAny = true;
-            await sleepMs(260);
-            break;
+            await sleepMs(340);
+            if (cleanText(catInput.value || '')) {
+              break;
+            }
           }
         }
         continue;
       }
       await clickOptionElement(opt);
       clickedAny = true;
-      await sleepMs(260);
+      await sleepMs(360);
     }
 
-    await closeOpenDropdown(catInput);
-    return clickedAny;
+    if (findOpenDropdownScope(catInput)) {
+      await closeOpenDropdown(catInput);
+    }
+    return Boolean(cleanText(catInput.value || ''));
   }
 
   async function selectVintedSingleDropdown(selectors, placeholderPatterns, targetValue, options = {}) {
@@ -3244,6 +3302,38 @@
         renderRelistAssistantPanel(draft, statusState);
       } catch {
         // Ignore
+      }
+    }
+
+    // If category still wasn't auto-selected, watch for manual category selection and auto-fill remaining fields right away
+    if (!statusState.categoryFilled) {
+      const catInputWatch = findRelistFormInput(
+        [
+          'input[name="category"]',
+          'input#category',
+          'input[name="catalog"]',
+          'input#catalog',
+          '[data-testid*="catalog" i] input',
+          '[data-testid*="category" i] input'
+        ],
+        [/wybierz kategori/i, /select a category/i, /category/i, /catalog/i]
+      );
+      if (catInputWatch && !catInputWatch.dataset.vhRelistCatWatched) {
+        catInputWatch.dataset.vhRelistCatWatched = '1';
+        let watchTicks = 0;
+        const catPoll = setInterval(() => {
+          watchTicks++;
+          if (!isNewItemPage() || watchTicks > 120) {
+            clearInterval(catPoll);
+            return;
+          }
+          if (cleanText(catInputWatch.value || '')) {
+            clearInterval(catPoll);
+            setTimeout(() => {
+              runRelistFormAutofill(draft, true);
+            }, 450);
+          }
+        }, 500);
       }
     }
 
