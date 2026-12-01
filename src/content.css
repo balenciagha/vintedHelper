@@ -1107,13 +1107,15 @@ html.vinted-lens--dark-mode .vinted-relist-panel,
    Inbox "Odczytaj wszystkie" button
    ========================================================= */
 .vinted-inbox-header-row {
-  display: flex !important;
-  align-items: center !important;
-  justify-content: space-between !important;
-  gap: 8px !important;
+  position: relative !important;
 }
 
 .vinted-inbox-read-all-btn {
+  position: absolute;
+  right: 12px;
+  top: 50%;
+  transform: translateY(-50%);
+  z-index: 5;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -1133,7 +1135,7 @@ html.vinted-lens--dark-mode .vinted-relist-panel,
   cursor: pointer;
   user-select: none;
   box-sizing: border-box;
-  transition: background-color 0.14s ease, border-color 0.14s ease, color 0.14s ease, transform 0.12s ease;
+  transition: background-color 0.14s ease, border-color 0.14s ease, color 0.14s ease;
 }
 
 .vinted-inbox-read-all-btn:hover {
@@ -1143,7 +1145,7 @@ html.vinted-lens--dark-mode .vinted-relist-panel,
 }
 
 .vinted-inbox-read-all-btn:active {
-  transform: scale(0.97);
+  transform: translateY(-50%) scale(0.97);
 }
 
 .vinted-inbox-read-all-btn.is-running {

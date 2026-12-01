@@ -3725,17 +3725,25 @@
 
     if (!headingEl) return null;
 
-    // Walk up 1–3 levels to find the top bar row of the left messages panel
-    let bar = headingEl.parentElement;
-    for (let i = 0; i < 3 && bar && bar !== main && bar !== document.body; i++) {
-      const rect = bar.getBoundingClientRect();
-      if (rect.width >= 180 && rect.height >= 34 && rect.height <= 88) {
-        return bar;
+    // Walk up 1–3 levels to find ONLY the top header box of the left panel
+    // (strictly stop before any ancestor that holds conversation links or exceeds header height)
+    let bestBar = null;
+    let cur = headingEl.parentElement;
+    for (let i = 0; i < 4 && cur && cur !== main && cur !== document.body; i++) {
+      if (cur.querySelector('a[href*="/inbox/"], ul, li')) {
+        break;
       }
-      bar = bar.parentElement;
+      const rect = cur.getBoundingClientRect();
+      if (rect.height > 92) {
+        break;
+      }
+      if (rect.width >= 180 && rect.height >= 36 && rect.height <= 92) {
+        bestBar = cur;
+      }
+      cur = cur.parentElement;
     }
 
-    return headingEl.parentElement || null;
+    return bestBar;
   }
 
   function getCsrfTokenForInbox() {
@@ -4096,7 +4104,9 @@
       return;
     }
 
-    headerBar.classList.add('vinted-inbox-header-row');
+    if (window.getComputedStyle(headerBar).position === 'static') {
+      headerBar.classList.add('vinted-inbox-header-row');
+    }
 
     const btn = document.createElement('button');
     btn.type = 'button';
