@@ -405,43 +405,42 @@ select {
 }
 
 .footer {
-  padding: 2px 4px 4px;
+  padding: 0 4px;
 }
 
-.tips {
-  font-size: 11px;
-  color: var(--muted);
-  line-height: 1.45;
-}
-
-.tips code {
-  padding: 1px 4px;
-  border-radius: 4px;
-  background: var(--border);
-  color: var(--text);
-  font-size: 10.5px;
+.footer:has(.status:empty) {
+  display: none;
 }
 
 .status {
-  min-height: 16px;
-  margin-top: 6px;
+  min-height: 0;
   font-size: 11.5px;
   font-weight: 600;
   color: var(--teal);
   text-align: right;
 }
 
+.status:not(:empty) {
+  padding-top: 2px;
+}
+
+.portal-section {
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px dashed var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.portal-section.is-hidden {
+  display: none;
+}
+
 .portal-chips {
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
-  margin-top: 10px;
-  padding-top: 10px;
-  border-top: 1px dashed var(--border);
-}
-
-.portal-chips.is-hidden {
-  display: none;
 }
 
 .portal-chip {
@@ -488,7 +487,7 @@ select {
 }
 
 .portal-note {
-  margin: 10px 0 0;
+  margin: 0;
   padding: 7px 9px;
   border-radius: 8px;
   background: var(--teal-soft);

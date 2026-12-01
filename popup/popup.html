@@ -97,10 +97,13 @@
             </span>
           </label>
 
-          <div class="portal-chips" id="portal-chips" aria-label="Aktywne portale cenowe"></div>
-          <p class="portal-note">
-            <strong>Wskazówka:</strong> Najlepiej działają <strong>Vinted</strong>, <strong>eBay</strong> oraz <strong>eBay Sold</strong> — dają najwięcej trafień i automatycznie liczą średnie ceny w PLN.
-          </p>
+          <div class="portal-section" id="portal-section">
+            <div class="portal-chips" id="portal-chips-primary" aria-label="Główne portale cenowe"></div>
+            <p class="portal-note">
+              <strong>Wskazówka:</strong> Najlepiej działają <strong>Vinted</strong>, <strong>eBay</strong> oraz <strong>eBay Sold</strong> — dają najwięcej trafień i automatycznie liczą średnie ceny w PLN.
+            </p>
+            <div class="portal-chips" id="portal-chips-secondary" aria-label="Dodatkowe portale cenowe"></div>
+          </div>
         </div>
       </details>
 
@@ -285,10 +288,6 @@
       </details>
 
       <footer class="footer">
-        <div class="tips">
-          <strong>Skróty:</strong> PPM → <em>Google Lens</em> •
-          <code>Ctrl</code>+klik = w tle • <code>Shift</code>+klik = nowa karta
-        </div>
         <div class="status" id="status" aria-live="polite"></div>
       </footer>
     </main>

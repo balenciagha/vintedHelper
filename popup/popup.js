@@ -20,7 +20,9 @@
     autoIdentifyWithLens: document.getElementById('autoIdentifyWithLens'),
     autoFetchRow: document.getElementById('auto-fetch-row'),
     autoFetchPrices: document.getElementById('autoFetchPrices'),
-    portalChips: document.getElementById('portal-chips'),
+    portalSection: document.getElementById('portal-section'),
+    portalChipsPrimary: document.getElementById('portal-chips-primary'),
+    portalChipsSecondary: document.getElementById('portal-chips-secondary'),
     badgePortals: document.getElementById('badge-portals'),
     badgeMode: document.getElementById('badge-mode'),
     badgeLang: document.getElementById('badge-lang'),
@@ -33,7 +35,8 @@
   const portalCheckboxes = new Map();
 
   function buildPortalChips() {
-    els.portalChips.innerHTML = '';
+    els.portalChipsPrimary.innerHTML = '';
+    els.portalChipsSecondary.innerHTML = '';
     for (const portal of PRICE_PORTALS) {
       const label = document.createElement('label');
       label.className = 'portal-chip';
@@ -54,7 +57,11 @@
       label.appendChild(input);
       label.appendChild(icon);
       label.appendChild(text);
-      els.portalChips.appendChild(label);
+
+      const targetContainer = portal.supportsBackgroundFetch
+        ? els.portalChipsPrimary
+        : els.portalChipsSecondary;
+      targetContainer.appendChild(label);
       portalCheckboxes.set(portal.id, input);
     }
   }
@@ -101,7 +108,7 @@
     document.body.classList.toggle('is-dark', Boolean(settings.vintedDarkMode));
     els.settingsBody.classList.toggle('is-disabled', !settings.enabled);
     els.popupOptions.classList.toggle('is-hidden', settings.openMode !== 'popup');
-    els.portalChips.classList.toggle('is-hidden', !settings.showPriceBar);
+    els.portalSection.classList.toggle('is-hidden', !settings.showPriceBar);
     els.autoIdentifyRow.style.display = settings.showPriceBar ? '' : 'none';
     els.autoFetchRow.style.display = settings.showPriceBar ? '' : 'none';
     updateCategoryBadges(settings);
