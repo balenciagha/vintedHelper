@@ -2274,6 +2274,45 @@
     }
   }
 
+  function findOuterClosetItemCard(link, itemId) {
+    let cur = link.parentElement;
+    let best = null;
+
+    for (let depth = 0; depth < 8 && cur && cur !== document.body; depth++) {
+      const allLinks = cur.querySelectorAll('a[href*="/items/"]');
+      let hasOtherItem = false;
+      for (const a of allLinks) {
+        const id = extractItemIdFromHref(a.getAttribute('href') || '');
+        if (id && id !== itemId) {
+          hasOtherItem = true;
+          break;
+        }
+      }
+      if (hasOtherItem) {
+        break;
+      }
+
+      const hasImg = Boolean(cur.querySelector(`img:not([${OWN_IMG_ATTR}="1"])`));
+      const hasDetailsOrBump =
+        Boolean(
+          cur.querySelector(
+            `button:not([${BTN_ATTR}="1"]):not([${RELIST_UI_ATTR}="1"]):not([data-testid*="favourite" i])`
+          )
+        ) || /zł|pln|€|£|\$|wyświetl|views|polub/i.test(cur.textContent || '');
+
+      if (hasImg && hasDetailsOrBump) {
+        best = cur;
+        if (cur.matches('.feed-grid__item, [data-testid*="grid-item" i], [class*="grid__item" i]')) {
+          break;
+        }
+      }
+
+      cur = cur.parentElement;
+    }
+
+    return best;
+  }
+
   function syncOwnProfileRelistButtons() {
     if (!isOwnProfilePage()) {
       document.querySelectorAll('.vinted-relist-btn--card').forEach((el) => el.remove());
@@ -2290,11 +2329,7 @@
       const itemId = extractItemIdFromHref(link.getAttribute('href') || '');
       if (!itemId) continue;
 
-      const card =
-        link.closest('.feed-grid__item') ||
-        link.closest('[data-testid*="product-item" i]') ||
-        link.closest('[data-testid*="grid-item" i]') ||
-        link.closest('[class*="new-item-box"]');
+      const card = findOuterClosetItemCard(link, itemId);
       if (!card || handledCards.has(card)) continue;
       handledCards.add(card);
 
