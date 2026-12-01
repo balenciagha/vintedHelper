@@ -4296,23 +4296,37 @@
 
   const inboxReadAllState = {
     running: false,
+    stopping: false,
     done: false,
-    label: 'Odczytaj wszystkie'
+    aborted: false,
+    allCleared: false,
+    phase: 'idle',
+    clicked: 0,
+    remaining: null,
+    elapsed: '0:00'
   };
   let inboxReadAllResetTimer = null;
 
   function getInboxReadAllState() {
-    return {
-      running: inboxReadAllState.running,
-      done: inboxReadAllState.done,
-      label: inboxReadAllState.label
-    };
+    return Object.assign({}, inboxReadAllState);
+  }
+
+  function resetInboxReadAllState() {
+    inboxReadAllState.running = false;
+    inboxReadAllState.stopping = false;
+    inboxReadAllState.done = false;
+    inboxReadAllState.aborted = false;
+    inboxReadAllState.allCleared = false;
+    inboxReadAllState.phase = 'idle';
+    inboxReadAllState.clicked = 0;
+    inboxReadAllState.remaining = null;
+    inboxReadAllState.elapsed = '0:00';
   }
 
   function triggerInboxReadAll() {
     if (inboxReadAllRunning) {
       inboxReadAllAbort = true;
-      inboxReadAllState.label = 'Zatrzymywanie...';
+      inboxReadAllState.stopping = true;
       return { ok: true, state: getInboxReadAllState() };
     }
 
@@ -4328,67 +4342,70 @@
     inboxReadAllRunning = true;
     inboxReadAllAbort = false;
     inboxReadAllState.running = true;
+    inboxReadAllState.stopping = false;
     inboxReadAllState.done = false;
+    inboxReadAllState.aborted = false;
+    inboxReadAllState.allCleared = false;
+    inboxReadAllState.phase = 'read';
+    inboxReadAllState.clicked = 0;
 
     const startedAt = Date.now();
     let currentClicked = 0;
     let currentPhase = 'read';
 
-    const refreshRunningLabel = () => {
+    const refreshRunningStats = () => {
       if (!inboxReadAllRunning) return;
-      inboxReadAllState.label = formatReadProgressLabel(
-        currentClicked,
-        Date.now() - startedAt,
-        currentPhase
-      );
+      const badge = getHeaderInboxUnreadBadgeCount();
+      inboxReadAllState.clicked = currentClicked;
+      inboxReadAllState.phase = currentPhase;
+      inboxReadAllState.remaining = typeof badge === 'number' && badge >= 0 && badge < 99 ? badge : null;
+      inboxReadAllState.elapsed = formatElapsedTimer(Date.now() - startedAt);
     };
 
     const onProgress = (clicked, phase = 'read') => {
       currentClicked = clicked;
       currentPhase = phase;
-      refreshRunningLabel();
+      refreshRunningStats();
     };
 
-    refreshRunningLabel();
-    const timerId = window.setInterval(refreshRunningLabel, 500);
+    refreshRunningStats();
+    const timerId = window.setInterval(refreshRunningStats, 500);
 
     (async () => {
       try {
         const { count: totalRead, allCleared } = await runSequentialInboxMarkAllRead(onProgress);
         window.clearInterval(timerId);
-        const totalTime = formatElapsedTimer(Date.now() - startedAt);
+        const badge = getHeaderInboxUnreadBadgeCount();
 
         inboxReadAllState.running = false;
+        inboxReadAllState.stopping = false;
         inboxReadAllState.done = true;
-
-        if (inboxReadAllAbort) {
-          inboxReadAllState.label =
-            totalRead > 0 ? `Zatrzymano (${totalRead} • ${totalTime})` : `Zatrzymano (${totalTime})`;
-        } else if (allCleared) {
-          inboxReadAllState.label = `✓ Wszystko odczytane (${totalTime})`;
-        } else if (totalRead > 0) {
-          inboxReadAllState.label = `✓ Odczytano (${totalRead} • ${totalTime})`;
-        } else {
-          inboxReadAllState.label = '✓ Brak nieodczytanych';
-        }
+        inboxReadAllState.aborted = inboxReadAllAbort;
+        inboxReadAllState.allCleared = allCleared;
+        inboxReadAllState.phase = 'idle';
+        inboxReadAllState.clicked = totalRead;
+        inboxReadAllState.remaining = allCleared
+          ? 0
+          : typeof badge === 'number' && badge >= 0 && badge < 99
+            ? badge
+            : null;
+        inboxReadAllState.elapsed = formatElapsedTimer(Date.now() - startedAt);
 
         inboxReadAllResetTimer = window.setTimeout(() => {
           if (!inboxReadAllRunning) {
-            inboxReadAllState.done = false;
-            inboxReadAllState.label = 'Odczytaj wszystkie';
+            resetInboxReadAllState();
           }
           inboxReadAllResetTimer = null;
-        }, 5000);
+        }, 6500);
       } catch {
         window.clearInterval(timerId);
-        inboxReadAllState.running = false;
-        inboxReadAllState.done = false;
-        inboxReadAllState.label = 'Odczytaj wszystkie';
+        resetInboxReadAllState();
       } finally {
         window.clearInterval(timerId);
         inboxReadAllRunning = false;
         inboxReadAllAbort = false;
         inboxReadAllState.running = false;
+        inboxReadAllState.stopping = false;
       }
     })();
 

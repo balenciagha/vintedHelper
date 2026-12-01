@@ -30,8 +30,17 @@
     badgeInbox: document.getElementById('badge-inbox'),
     accordionInbox: document.getElementById('accordion-inbox'),
     inboxReadAllBtn: document.getElementById('inboxReadAllBtn'),
+    inboxReadAllIcon: document.getElementById('inboxReadAllIcon'),
     inboxReadAllLabel: document.getElementById('inboxReadAllLabel'),
     inboxReadAllState: document.getElementById('inboxReadAllState'),
+    inboxProgress: document.getElementById('inboxProgress'),
+    inboxProgressTrack: document.getElementById('inboxProgressTrack'),
+    inboxProgressBar: document.getElementById('inboxProgressBar'),
+    inboxStats: document.getElementById('inboxStats'),
+    inboxStatRead: document.getElementById('inboxStatRead'),
+    inboxStatRemainingWrap: document.getElementById('inboxStatRemainingWrap'),
+    inboxStatRemaining: document.getElementById('inboxStatRemaining'),
+    inboxStatTime: document.getElementById('inboxStatTime'),
     accordions: Array.from(document.querySelectorAll('details.accordion[data-group="settings"]')),
     status: document.getElementById('status')
   };
@@ -193,6 +202,38 @@
     inboxPollTimer = setInterval(refreshInboxStatus, 450);
   }
 
+  const ICON_DOUBLE_CHECK =
+    '<svg viewBox="0 0 20 20" width="15" height="15"><path d="M1.8 10.5 5.2 14l6.8-7.2M7.6 14l1.1 1.1 8.5-9" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+  const ICON_STOP =
+    '<svg viewBox="0 0 20 20" width="14" height="14"><rect x="5" y="5" width="10" height="10" rx="2.2" fill="currentColor"/></svg>';
+  const ICON_CHECK =
+    '<svg viewBox="0 0 20 20" width="15" height="15"><path d="M4.2 10.4 8.2 14.3 15.8 6.3" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+
+  function renderInboxStats(state) {
+    if (!els.inboxProgress) return;
+    const showStats = Boolean(state.running || state.done);
+    els.inboxProgress.classList.toggle('is-hidden', !showStats);
+    if (!showStats) return;
+
+    const clicked = typeof state.clicked === 'number' ? state.clicked : 0;
+    const hasRemaining = typeof state.remaining === 'number' && state.remaining >= 0;
+
+    els.inboxStatRead.textContent = String(clicked);
+    els.inboxStatTime.textContent = state.elapsed || '0:00';
+    els.inboxStatRemainingWrap.classList.toggle('is-hidden', !hasRemaining);
+    els.inboxStats.classList.toggle('is-two-col', !hasRemaining);
+
+    if (hasRemaining) {
+      els.inboxStatRemaining.textContent = String(state.remaining);
+      const total = clicked + state.remaining;
+      const pct = total > 0 ? Math.min(100, Math.round((clicked / total) * 100)) : 100;
+      els.inboxProgressTrack.classList.remove('is-hidden');
+      els.inboxProgressBar.style.width = `${pct}%`;
+    } else {
+      els.inboxProgressTrack.classList.add('is-hidden');
+    }
+  }
+
   function renderInboxStatus(info) {
     if (!els.inboxReadAllBtn || !els.inboxReadAllLabel || !els.inboxReadAllState) {
       return;
@@ -200,15 +241,30 @@
 
     const isInbox = Boolean(info && info.isInbox);
     const isEnabled = Boolean(info && info.enabled);
-    const state = (info && info.state) || { running: false, done: false, label: 'Odczytaj wszystkie' };
+    const state = (info && info.state) || {
+      running: false,
+      stopping: false,
+      done: false,
+      aborted: false,
+      allCleared: false,
+      phase: 'idle',
+      clicked: 0,
+      remaining: null,
+      elapsed: '0:00'
+    };
 
     els.inboxReadAllBtn.classList.toggle('is-running', Boolean(state.running));
     els.inboxReadAllBtn.classList.toggle('is-done', Boolean(state.done && !state.running));
-    els.inboxReadAllLabel.textContent = state.label || 'Odczytaj wszystkie';
+    renderInboxStats(state);
 
     if (state.running) {
-      els.inboxReadAllBtn.disabled = false;
-      els.inboxReadAllState.textContent = 'Trwa oznaczanie wiadomości. Kliknij ponownie, aby zatrzymać.';
+      els.inboxReadAllBtn.disabled = Boolean(state.stopping);
+      if (els.inboxReadAllIcon) els.inboxReadAllIcon.innerHTML = ICON_STOP;
+      els.inboxReadAllLabel.textContent = state.stopping ? 'Zatrzymywanie...' : 'Zatrzymaj';
+      els.inboxReadAllState.textContent =
+        state.phase === 'scroll'
+          ? 'Przewijanie listy wiadomości...'
+          : 'Trwa odczytywanie wiadomości...';
       els.inboxReadAllState.classList.add('is-ready');
       if (els.badgeInbox) els.badgeInbox.textContent = 'Działa...';
       startInboxPolling();
@@ -219,6 +275,8 @@
 
     if (!isInbox) {
       els.inboxReadAllBtn.disabled = true;
+      if (els.inboxReadAllIcon) els.inboxReadAllIcon.innerHTML = ICON_DOUBLE_CHECK;
+      els.inboxReadAllLabel.textContent = 'Odczytaj wszystkie';
       els.inboxReadAllState.textContent = 'Nie jesteś teraz na stronie swoich wiadomości na Vinted.';
       els.inboxReadAllState.classList.remove('is-ready');
       if (els.badgeInbox) els.badgeInbox.textContent = 'Skrzynka';
@@ -227,6 +285,8 @@
 
     if (!isEnabled) {
       els.inboxReadAllBtn.disabled = true;
+      if (els.inboxReadAllIcon) els.inboxReadAllIcon.innerHTML = ICON_DOUBLE_CHECK;
+      els.inboxReadAllLabel.textContent = 'Odczytaj wszystkie';
       els.inboxReadAllState.textContent = 'Włącz wtyczkę u góry popupu, aby użyć tej funkcji.';
       els.inboxReadAllState.classList.remove('is-ready');
       if (els.badgeInbox) els.badgeInbox.textContent = 'Wył.';
@@ -234,9 +294,23 @@
     }
 
     els.inboxReadAllBtn.disabled = false;
-    els.inboxReadAllState.textContent = state.done
-      ? 'Zakończono sprawdzanie skrzynki.'
-      : 'Wykryto stronę wiadomości Vinted. Możesz uruchomić odczytywanie.';
+    if (state.done) {
+      if (els.inboxReadAllIcon) els.inboxReadAllIcon.innerHTML = ICON_CHECK;
+      els.inboxReadAllLabel.textContent = state.aborted ? 'Zatrzymano' : 'Gotowe';
+      if (state.aborted) {
+        els.inboxReadAllState.textContent = 'Zatrzymano odczytywanie wiadomości.';
+      } else if (state.allCleared) {
+        els.inboxReadAllState.textContent = 'Wszystkie wiadomości zostały odczytane.';
+      } else if (state.clicked > 0) {
+        els.inboxReadAllState.textContent = 'Zakończono sprawdzanie skrzynki.';
+      } else {
+        els.inboxReadAllState.textContent = 'Brak nieodczytanych wiadomości.';
+      }
+    } else {
+      if (els.inboxReadAllIcon) els.inboxReadAllIcon.innerHTML = ICON_DOUBLE_CHECK;
+      els.inboxReadAllLabel.textContent = 'Odczytaj wszystkie';
+      els.inboxReadAllState.textContent = 'Wykryto stronę wiadomości Vinted. Możesz uruchomić odczytywanie.';
+    }
     els.inboxReadAllState.classList.add('is-ready');
     if (els.badgeInbox) els.badgeInbox.textContent = 'Na /inbox';
   }
