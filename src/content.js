@@ -3703,7 +3703,7 @@
     return m ? parseInt(m[1], 10) : 0;
   }
 
-  function findInboxHeadingContainer() {
+  function findInboxHeadingAnchor() {
     const main = document.querySelector('main') || document.body;
     if (!main) return null;
 
@@ -3725,25 +3725,33 @@
 
     if (!headingEl) return null;
 
-    // Walk up 1–3 levels to find ONLY the top header box of the left panel
-    // (strictly stop before any ancestor that holds conversation links or exceeds header height)
+    // 1. Check headingEl itself and up to 3 ancestors for a dedicated header box (no conversation links)
     let bestBar = null;
-    let cur = headingEl.parentElement;
+    let cur = headingEl;
     for (let i = 0; i < 4 && cur && cur !== main && cur !== document.body; i++) {
       if (cur.querySelector('a[href*="/inbox/"], ul, li')) {
         break;
       }
       const rect = cur.getBoundingClientRect();
-      if (rect.height > 92) {
+      if (rect.height > 96) {
         break;
       }
-      if (rect.width >= 180 && rect.height >= 36 && rect.height <= 92) {
+      if (rect.width >= 160 && rect.height >= 24 && rect.height <= 96) {
         bestBar = cur;
       }
       cur = cur.parentElement;
     }
 
-    return bestBar;
+    if (bestBar) {
+      return { host: bestBar, mode: 'center', headingEl };
+    }
+
+    // 2. Fallback: headingEl sits directly inside the sidebar column — anchor at heading's top offset
+    if (headingEl.parentElement && headingEl.parentElement !== document.body) {
+      return { host: headingEl.parentElement, mode: 'offset', headingEl };
+    }
+
+    return null;
   }
 
   function getCsrfTokenForInbox() {
@@ -3938,6 +3946,19 @@
       }
     }
 
+    // Check Vinted's teal-tinted unread conversation row background
+    const rowBg = window.getComputedStyle(rowEl).backgroundColor || '';
+    const rgbMatch = rowBg.match(/rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)(?:\s*,\s*([\d.]+))?\s*\)/i);
+    if (rgbMatch) {
+      const r = Number(rgbMatch[1]);
+      const g = Number(rgbMatch[2]);
+      const b = Number(rgbMatch[3]);
+      const a = rgbMatch[4] !== undefined ? Number(rgbMatch[4]) : 1;
+      if (a > 0.05 && b - r >= 6 && g - r >= 4) {
+        return true;
+      }
+    }
+
     // Check bold text elements inside the conversation snippet (unread rows use bold title/preview)
     const textEls = rowEl.querySelectorAll('p, span, div, h3, h4');
     let boldCount = 0;
@@ -4099,13 +4120,13 @@
       return;
     }
 
-    const headerBar = findInboxHeadingContainer();
-    if (!headerBar) {
+    const anchor = findInboxHeadingAnchor();
+    if (!anchor || !anchor.host) {
       return;
     }
 
-    if (window.getComputedStyle(headerBar).position === 'static') {
-      headerBar.classList.add('vinted-inbox-header-row');
+    if (window.getComputedStyle(anchor.host).position === 'static') {
+      anchor.host.classList.add('vinted-inbox-header-row');
     }
 
     const btn = document.createElement('button');
@@ -4116,13 +4137,19 @@
     btn.title = 'Oznacz wszystkie nieodczytane wiadomości jako przeczytane (kliknij ponownie, aby zatrzymać)';
     btn.innerHTML = `<span class="vinted-inbox-read-all-btn__icon">${DOUBLE_CHECK_SVG}</span><span class="vinted-inbox-read-all-btn__label">Odczytaj wszystkie</span>`;
 
+    if (anchor.mode === 'offset' && anchor.headingEl) {
+      const topPx = Math.max(8, Math.round(anchor.headingEl.offsetTop + (anchor.headingEl.offsetHeight - 28) / 2));
+      btn.style.top = `${topPx}px`;
+      btn.style.transform = 'none';
+    }
+
     btn.addEventListener('click', (e) => {
       e.preventDefault();
       e.stopPropagation();
       handleInboxReadAllClick(btn);
     });
 
-    headerBar.appendChild(btn);
+    anchor.host.appendChild(btn);
   }
 
   function scanPage() {
