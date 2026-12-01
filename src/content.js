@@ -3964,12 +3964,26 @@
     return `${imgSrc}|${text}`;
   }
 
-  function formatReadProgressLabel(clickedCount) {
+  function formatElapsedTimer(ms) {
+    const totalSec = Math.max(0, Math.floor(ms / 1000));
+    const mins = Math.floor(totalSec / 60);
+    const secs = totalSec % 60;
+    return `${mins}:${secs < 10 ? '0' : ''}${secs}`;
+  }
+
+  function formatReadProgressLabel(clickedCount, elapsedMs, phase = 'read') {
+    const timer = formatElapsedTimer(elapsedMs);
+    if (phase === 'scroll' && clickedCount === 0) {
+      return `Przewijam ${timer} • Stop`;
+    }
+    if (clickedCount === 0) {
+      return `Odczytuję ${timer} • Stop`;
+    }
     const badge = getHeaderInboxUnreadBadgeCount();
     if (typeof badge === 'number' && badge > 0 && badge < 99) {
-      return `Odczytuję (${clickedCount} • zostało ${badge})… Stop`;
+      return `Odczytuję (${clickedCount} • zost. ${badge}) ${timer} • Stop`;
     }
-    return `Odczytuję (${clickedCount})… Stop`;
+    return `Odczytuję (${clickedCount}) ${timer} • Stop`;
   }
 
   function findInboxRightPane(sidebar) {
@@ -4110,7 +4124,7 @@
     }
   }
 
-  async function runSequentialInboxMarkAllRead(updateLabel) {
+  async function runSequentialInboxMarkAllRead(onProgress) {
     const { sidebar, scrollBox } = findInboxSidebarAndScrollBox();
     const root = scrollBox || sidebar || document.querySelector('main') || document.body;
     if (!root) return { count: 0, allCleared: false };
@@ -4149,11 +4163,7 @@
         const prevHeight = scrollBox.scrollHeight;
         scrollBox.scrollTop = prevTop + Math.max(scrollBox.clientHeight * 0.78, 280);
         scrollBox.dispatchEvent(new Event('scroll', { bubbles: false }));
-        updateLabel(
-          clickedCount > 0
-            ? formatReadProgressLabel(clickedCount)
-            : 'Przewijam listę… Stop'
-        );
+        onProgress(clickedCount, 'scroll');
         await sleepMs(850);
 
         const afterEntries = collectInboxConversationRows(root);
@@ -4203,7 +4213,7 @@
 
       clickTarget.click();
       clickedCount++;
-      updateLabel(formatReadProgressLabel(clickedCount));
+      onProgress(clickedCount, 'read');
 
       // Wait until the clicked conversation actually loads in the right pane & marks read
       await waitForInboxConversationLoaded({
@@ -4216,7 +4226,7 @@
         prevBadge
       });
 
-      updateLabel(formatReadProgressLabel(clickedCount));
+      onProgress(clickedCount, 'read');
 
       if (canTrustZeroBadge && getHeaderInboxUnreadBadgeCount() === 0) {
         return { count: clickedCount, allCleared: true };
@@ -4243,20 +4253,38 @@
       if (labelEl) labelEl.textContent = text;
     };
 
-    updateLabel('Odczytuję… Stop');
+    const startedAt = Date.now();
+    let currentClicked = 0;
+    let currentPhase = 'read';
+
+    const refreshRunningLabel = () => {
+      if (!inboxReadAllRunning) return;
+      updateLabel(formatReadProgressLabel(currentClicked, Date.now() - startedAt, currentPhase));
+    };
+
+    const onProgress = (clicked, phase = 'read') => {
+      currentClicked = clicked;
+      currentPhase = phase;
+      refreshRunningLabel();
+    };
+
+    refreshRunningLabel();
+    const timerId = window.setInterval(refreshRunningLabel, 500);
 
     try {
-      const { count: totalRead, allCleared } = await runSequentialInboxMarkAllRead(updateLabel);
+      const { count: totalRead, allCleared } = await runSequentialInboxMarkAllRead(onProgress);
+      window.clearInterval(timerId);
+      const totalTime = formatElapsedTimer(Date.now() - startedAt);
 
       btn.classList.remove('is-running');
       btn.classList.add('is-done');
 
       if (inboxReadAllAbort) {
-        updateLabel(totalRead > 0 ? `Zatrzymano (${totalRead})` : 'Zatrzymano');
+        updateLabel(totalRead > 0 ? `Zatrzymano (${totalRead} • ${totalTime})` : `Zatrzymano (${totalTime})`);
       } else if (allCleared) {
-        updateLabel('✓ Wszystko odczytane');
+        updateLabel(`✓ Wszystko odczytane (${totalTime})`);
       } else if (totalRead > 0) {
-        updateLabel(`✓ Przejrzano (${totalRead})`);
+        updateLabel(`✓ Przejrzano (${totalRead} • ${totalTime})`);
       } else {
         updateLabel('✓ Brak rozmów');
       }
@@ -4266,11 +4294,13 @@
           btn.classList.remove('is-done');
           updateLabel('Odczytaj wszystkie');
         }
-      }, 4000);
+      }, 4500);
     } catch {
+      window.clearInterval(timerId);
       btn.classList.remove('is-running');
       updateLabel('Odczytaj wszystkie');
     } finally {
+      window.clearInterval(timerId);
       inboxReadAllRunning = false;
       inboxReadAllAbort = false;
     }

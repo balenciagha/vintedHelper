@@ -1129,6 +1129,7 @@ html.vinted-lens--dark-mode .vinted-relist-panel,
   font-family: "V-Inter", "V_INTER", "Inter", "Helvetica Neue", Arial, sans-serif;
   font-size: 12px;
   font-weight: 500;
+  font-variant-numeric: tabular-nums;
   line-height: 1;
   white-space: nowrap;
   flex-shrink: 0;
