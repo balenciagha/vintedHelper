@@ -364,20 +364,14 @@
 
   buildPortalChips();
 
-  // Keep only one accordion category open at a time so the popup stays compact
-  els.accordions.forEach((details) => {
-    details.addEventListener('toggle', () => {
-      if (!details.open) return;
-      els.accordions.forEach((other) => {
-        if (other !== details && other.open) {
-          other.open = false;
-        }
-      });
-      if (details === els.accordionInbox) {
+  // Allow multiple accordion categories to stay open simultaneously
+  if (els.accordionInbox) {
+    els.accordionInbox.addEventListener('toggle', () => {
+      if (els.accordionInbox.open) {
         refreshInboxStatus();
       }
     });
-  });
+  }
 
   if (els.inboxReadAllBtn) {
     els.inboxReadAllBtn.addEventListener('click', handleInboxReadAllButtonClick);
