@@ -3915,16 +3915,46 @@
     return sortTopToBottom(rows);
   }
 
+  function isColorTealUnreadTint(bg) {
+    if (!bg || bg === 'transparent' || bg === 'rgba(0, 0, 0, 0)') return false;
+
+    const rgbMatch = bg.match(
+      /rgba?\(\s*([\d.]+)\s*[,\s]\s*([\d.]+)\s*[,\s]\s*([\d.]+)(?:\s*[,\/]\s*([\d.]+%?))?\s*\)/i
+    );
+    if (rgbMatch) {
+      const r = Number(rgbMatch[1]);
+      const g = Number(rgbMatch[2]);
+      const b = Number(rgbMatch[3]);
+      let a = 1;
+      if (rgbMatch[4] !== undefined) {
+        a = rgbMatch[4].endsWith('%') ? parseFloat(rgbMatch[4]) / 100 : Number(rgbMatch[4]);
+      }
+      return a > 0.015 && g - r >= 2 && b - r >= 2;
+    }
+
+    const srgbMatch = bg.match(
+      /color\(\s*srgb\s+([\d.]+)\s+([\d.]+)\s+([\d.]+)(?:\s*\/\s*([\d.]+%?))?\s*\)/i
+    );
+    if (srgbMatch) {
+      const r = Number(srgbMatch[1]) * 255;
+      const g = Number(srgbMatch[2]) * 255;
+      const b = Number(srgbMatch[3]) * 255;
+      let a = 1;
+      if (srgbMatch[4] !== undefined) {
+        a = srgbMatch[4].endsWith('%') ? parseFloat(srgbMatch[4]) / 100 : Number(srgbMatch[4]);
+      }
+      return a > 0.015 && g - r >= 2 && b - r >= 2;
+    }
+
+    return false;
+  }
+
   function hasTealUnreadTint(el) {
     if (!el) return false;
-    const bg = window.getComputedStyle(el).backgroundColor || '';
-    const m = bg.match(/rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)(?:\s*,\s*([\d.]+))?\s*\)/i);
-    if (!m) return false;
-    const r = Number(m[1]);
-    const g = Number(m[2]);
-    const b = Number(m[3]);
-    const a = m[4] !== undefined ? Number(m[4]) : 1;
-    return a > 0.05 && g - r >= 3 && b - r >= 3;
+    if (isColorTealUnreadTint(window.getComputedStyle(el).backgroundColor || '')) return true;
+    if (isColorTealUnreadTint(window.getComputedStyle(el, '::before').backgroundColor || '')) return true;
+    if (isColorTealUnreadTint(window.getComputedStyle(el, '::after').backgroundColor || '')) return true;
+    return false;
   }
 
   function isInboxRowLikelyUnread(rowEl) {
@@ -3944,8 +3974,20 @@
     }
 
     if (hasTealUnreadTint(rowEl)) return true;
-    const innerBoxes = rowEl.querySelectorAll(':scope > div, :scope > a, :scope > button, [class*="Cell" i]');
+
+    const rowRect = rowEl.getBoundingClientRect();
+    const parent = rowEl.parentElement;
+    if (parent && parent.tagName !== 'UL' && parent.tagName !== 'MAIN') {
+      const pr = parent.getBoundingClientRect();
+      if (Math.abs(pr.height - rowRect.height) <= 16 && hasTealUnreadTint(parent)) {
+        return true;
+      }
+    }
+
+    const innerBoxes = rowEl.querySelectorAll('div, a, button, span, article, section');
     for (const box of innerBoxes) {
+      const br = box.getBoundingClientRect();
+      if (br.width < rowRect.width * 0.55 || br.height < rowRect.height * 0.55) continue;
       if (hasTealUnreadTint(box)) return true;
     }
 
@@ -4144,27 +4186,43 @@
     let clickedCount = 0;
     let stagnantScrolls = 0;
 
-    for (let step = 0; step < 600 && !inboxReadAllAbort && isInboxPage(); step++) {
+    for (let step = 0; step < 2000 && !inboxReadAllAbort && isInboxPage(); step++) {
       if (canTrustZeroBadge && getHeaderInboxUnreadBadgeCount() === 0) {
         return { count: clickedCount, allCleared: true };
       }
 
-      // Always re-query fresh DOM rows so React re-renders never cause stale clicks or skips
+      // Always re-query fresh DOM rows, skip already-read ones, and jump to the nearest unread row
       const allEntries = collectInboxConversationRows(root);
-      const nextEntry = allEntries.find(({ row }) => {
-        if (visitedRows.has(row)) return false;
-        const key = getInboxRowKey(row);
-        return !key || !visitedKeys.has(key);
-      });
+      let nextUnreadEntry = null;
 
-      if (!nextEntry) {
+      for (const entry of allEntries) {
+        const { row } = entry;
+        if (visitedRows.has(row)) continue;
+        const key = getInboxRowKey(row);
+        if (key && visitedKeys.has(key)) {
+          visitedRows.add(row);
+          continue;
+        }
+
+        if (!isInboxRowLikelyUnread(row)) {
+          // Already read — mark skipped and keep scanning down for the nearest unread thread
+          visitedRows.add(row);
+          if (key) visitedKeys.add(key);
+          continue;
+        }
+
+        nextUnreadEntry = entry;
+        break;
+      }
+
+      if (!nextUnreadEntry) {
         if (!scrollBox) break;
         const prevTop = scrollBox.scrollTop;
         const prevHeight = scrollBox.scrollHeight;
-        scrollBox.scrollTop = prevTop + Math.max(scrollBox.clientHeight * 0.78, 280);
+        scrollBox.scrollTop = prevTop + Math.max(scrollBox.clientHeight * 0.82, 300);
         scrollBox.dispatchEvent(new Event('scroll', { bubbles: false }));
         onProgress(clickedCount, 'scroll');
-        await sleepMs(850);
+        await sleepMs(700);
 
         const afterEntries = collectInboxConversationRows(root);
         const hasNewRows = afterEntries.some(({ row }) => {
@@ -4187,9 +4245,8 @@
       }
 
       stagnantScrolls = 0;
-      const { row, clickTarget } = nextEntry;
+      const { row, clickTarget } = nextUnreadEntry;
       const key = getInboxRowKey(row);
-      const looksUnread = isInboxRowLikelyUnread(row);
       const rightPane = findInboxRightPane(sidebar);
       const prevPath = location.pathname;
       const prevRightSig = getInboxRightPaneSignature(rightPane);
@@ -4215,14 +4272,14 @@
       clickedCount++;
       onProgress(clickedCount, 'read');
 
-      // Wait until the clicked conversation actually loads in the right pane & marks read
+      // Wait until the clicked unread conversation finishes loading in the right pane & marks read
       await waitForInboxConversationLoaded({
         row,
         rightPane,
         prevPath,
         prevRightSig,
         expectedName,
-        wasUnread: looksUnread,
+        wasUnread: true,
         prevBadge
       });
 
@@ -4237,21 +4294,40 @@
     return { count: clickedCount, allCleared: finalCleared };
   }
 
-  async function handleInboxReadAllClick(btn) {
+  const inboxReadAllState = {
+    running: false,
+    done: false,
+    label: 'Odczytaj wszystkie'
+  };
+  let inboxReadAllResetTimer = null;
+
+  function getInboxReadAllState() {
+    return {
+      running: inboxReadAllState.running,
+      done: inboxReadAllState.done,
+      label: inboxReadAllState.label
+    };
+  }
+
+  function triggerInboxReadAll() {
     if (inboxReadAllRunning) {
       inboxReadAllAbort = true;
-      return;
+      return { ok: true, state: getInboxReadAllState() };
+    }
+
+    if (!isInboxPage()) {
+      return { ok: false, reason: 'not_inbox', state: getInboxReadAllState() };
+    }
+
+    if (inboxReadAllResetTimer) {
+      window.clearTimeout(inboxReadAllResetTimer);
+      inboxReadAllResetTimer = null;
     }
 
     inboxReadAllRunning = true;
     inboxReadAllAbort = false;
-    btn.classList.add('is-running');
-    btn.classList.remove('is-done');
-
-    const labelEl = btn.querySelector('.vinted-inbox-read-all-btn__label');
-    const updateLabel = (text) => {
-      if (labelEl) labelEl.textContent = text;
-    };
+    inboxReadAllState.running = true;
+    inboxReadAllState.done = false;
 
     const startedAt = Date.now();
     let currentClicked = 0;
@@ -4259,7 +4335,11 @@
 
     const refreshRunningLabel = () => {
       if (!inboxReadAllRunning) return;
-      updateLabel(formatReadProgressLabel(currentClicked, Date.now() - startedAt, currentPhase));
+      inboxReadAllState.label = formatReadProgressLabel(
+        currentClicked,
+        Date.now() - startedAt,
+        currentPhase
+      );
     };
 
     const onProgress = (clicked, phase = 'read') => {
@@ -4271,81 +4351,52 @@
     refreshRunningLabel();
     const timerId = window.setInterval(refreshRunningLabel, 500);
 
-    try {
-      const { count: totalRead, allCleared } = await runSequentialInboxMarkAllRead(onProgress);
-      window.clearInterval(timerId);
-      const totalTime = formatElapsedTimer(Date.now() - startedAt);
+    (async () => {
+      try {
+        const { count: totalRead, allCleared } = await runSequentialInboxMarkAllRead(onProgress);
+        window.clearInterval(timerId);
+        const totalTime = formatElapsedTimer(Date.now() - startedAt);
 
-      btn.classList.remove('is-running');
-      btn.classList.add('is-done');
+        inboxReadAllState.running = false;
+        inboxReadAllState.done = true;
 
-      if (inboxReadAllAbort) {
-        updateLabel(totalRead > 0 ? `Zatrzymano (${totalRead} • ${totalTime})` : `Zatrzymano (${totalTime})`);
-      } else if (allCleared) {
-        updateLabel(`✓ Wszystko odczytane (${totalTime})`);
-      } else if (totalRead > 0) {
-        updateLabel(`✓ Przejrzano (${totalRead} • ${totalTime})`);
-      } else {
-        updateLabel('✓ Brak rozmów');
-      }
-
-      setTimeout(() => {
-        if (!inboxReadAllRunning && btn.isConnected) {
-          btn.classList.remove('is-done');
-          updateLabel('Odczytaj wszystkie');
+        if (inboxReadAllAbort) {
+          inboxReadAllState.label =
+            totalRead > 0 ? `Zatrzymano (${totalRead} • ${totalTime})` : `Zatrzymano (${totalTime})`;
+        } else if (allCleared) {
+          inboxReadAllState.label = `✓ Wszystko odczytane (${totalTime})`;
+        } else if (totalRead > 0) {
+          inboxReadAllState.label = `✓ Odczytano (${totalRead} • ${totalTime})`;
+        } else {
+          inboxReadAllState.label = '✓ Brak nieodczytanych';
         }
-      }, 4500);
-    } catch {
-      window.clearInterval(timerId);
-      btn.classList.remove('is-running');
-      updateLabel('Odczytaj wszystkie');
-    } finally {
-      window.clearInterval(timerId);
-      inboxReadAllRunning = false;
-      inboxReadAllAbort = false;
-    }
+
+        inboxReadAllResetTimer = window.setTimeout(() => {
+          if (!inboxReadAllRunning) {
+            inboxReadAllState.done = false;
+            inboxReadAllState.label = 'Odczytaj wszystkie';
+          }
+          inboxReadAllResetTimer = null;
+        }, 5000);
+      } catch {
+        window.clearInterval(timerId);
+        inboxReadAllState.running = false;
+        inboxReadAllState.done = false;
+        inboxReadAllState.label = 'Odczytaj wszystkie';
+      } finally {
+        window.clearInterval(timerId);
+        inboxReadAllRunning = false;
+        inboxReadAllAbort = false;
+        inboxReadAllState.running = false;
+      }
+    })();
+
+    return { ok: true, state: getInboxReadAllState() };
   }
 
   function syncInboxReadAllButton() {
-    if (!settings.enabled || !isInboxPage()) {
-      removeInboxUi();
-      return;
-    }
-
-    if (document.getElementById(INBOX_READ_ALL_BTN_ID)) {
-      return;
-    }
-
-    const anchor = findInboxHeadingAnchor();
-    if (!anchor || !anchor.host) {
-      return;
-    }
-
-    if (window.getComputedStyle(anchor.host).position === 'static') {
-      anchor.host.classList.add('vinted-inbox-header-row');
-    }
-
-    const btn = document.createElement('button');
-    btn.type = 'button';
-    btn.id = INBOX_READ_ALL_BTN_ID;
-    btn.className = 'vinted-inbox-read-all-btn';
-    btn.setAttribute(INBOX_UI_ATTR, '1');
-    btn.title = 'Oznacz wszystkie nieodczytane wiadomości jako przeczytane (kliknij ponownie, aby zatrzymać)';
-    btn.innerHTML = `<span class="vinted-inbox-read-all-btn__icon">${DOUBLE_CHECK_SVG}</span><span class="vinted-inbox-read-all-btn__label">Odczytaj wszystkie</span>`;
-
-    if (anchor.mode === 'offset' && anchor.headingEl) {
-      const topPx = Math.max(8, Math.round(anchor.headingEl.offsetTop + (anchor.headingEl.offsetHeight - 28) / 2));
-      btn.style.top = `${topPx}px`;
-      btn.style.transform = 'none';
-    }
-
-    btn.addEventListener('click', (e) => {
-      e.preventDefault();
-      e.stopPropagation();
-      handleInboxReadAllClick(btn);
-    });
-
-    anchor.host.appendChild(btn);
+    // Button is intentionally housed inside the extension popup to prevent accidental clicks on Vinted
+    removeInboxUi();
   }
 
   function scanPage() {
@@ -4485,8 +4536,23 @@
     );
   }
 
-  chrome.runtime.onMessage.addListener((message) => {
+  chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
     if (!message || typeof message.type !== 'string') {
+      return;
+    }
+
+    if (message.type === 'INBOX_READ_ALL_STATUS') {
+      sendResponse({
+        ok: true,
+        isInbox: isInboxPage(),
+        enabled: settings.enabled,
+        state: getInboxReadAllState()
+      });
+      return;
+    }
+
+    if (message.type === 'INBOX_READ_ALL_TRIGGER') {
+      sendResponse(triggerInboxReadAll());
       return;
     }
 
