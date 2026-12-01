@@ -1061,7 +1061,7 @@
     if (needsEbayLogin) {
       summaryEl.classList.remove('is-placeholder');
       summaryEl.textContent =
-        'eBay Sold wymaga zalogowania na ebay.com — kliknij inny portal, aby policzyć średnią.';
+        'eBay Sold wymaga zalogowania na ebay.com. Kliknij inny portal, aby policzyć średnią.';
       return;
     }
 
@@ -2337,8 +2337,36 @@
         continue;
       }
 
+      const bumpBtn = Array.from(card.querySelectorAll('button, a')).find((el) => {
+        if (el.closest(`[${BTN_ATTR}="1"]`) || el.closest(`[${RELIST_UI_ATTR}="1"]`)) {
+          return false;
+        }
+        return /^(?:podbij|bump|boost|push|mettre en avant|hervorheben)$/i.test(
+          cleanText(el.textContent || '')
+        );
+      });
+
       const btn = createRelistButton(itemId, 'card');
-      card.appendChild(btn);
+      if (bumpBtn && bumpBtn.parentElement) {
+        const bumpCs = window.getComputedStyle(bumpBtn);
+        const bumpHeight = parseFloat(bumpCs.height);
+        if (Number.isFinite(bumpHeight) && bumpHeight >= 28 && bumpHeight <= 48) {
+          btn.style.height = `${Math.round(bumpHeight)}px`;
+        }
+        if (bumpCs.borderRadius && bumpCs.borderRadius !== '0px') {
+          btn.style.borderRadius = bumpCs.borderRadius;
+        }
+        const parentCs = window.getComputedStyle(bumpBtn.parentElement);
+        const isHorizontalFlex =
+          parentCs.display.includes('flex') && parentCs.flexDirection.startsWith('row');
+        if (!isHorizontalFlex) {
+          bumpBtn.insertAdjacentElement('afterend', btn);
+        } else {
+          bumpBtn.parentElement.insertAdjacentElement('afterend', btn);
+        }
+      } else {
+        card.appendChild(btn);
+      }
     }
   }
 
