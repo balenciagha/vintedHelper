@@ -32,12 +32,15 @@
   - all full-resolution listing photos (automatically filtering out profile avatars),
   - **Title**, **Description**, and **Price**,
   - **Category**, **Brand**, **Size**, **Condition**, **Colors** (up to 2), and **Material**, plus a floating reference card with the original item's attributes.
-- After you publish the new listing, displays a persistent prompt to delete the old duplicate — redirecting straight to the old listing with Vinted's **Delete** button highlighted, then automatically closing the extra tab and refreshing your closet once deleted.
+- After you publish the new listing, displays a persistent prompt to delete the old duplicate. It redirects straight to the old listing with Vinted's **Delete** button highlighted, then automatically closes the extra tab and refreshes your closet once deleted.
 
-### 4. Vinted Dark Mode
+### 4. Mark All Inbox Messages as Read ("Odczytaj wszystkie")
+- Adds a **`✓✓ Odczytaj wszystkie`** button right inside Vinted's **Messages (`/inbox`)** header to clear `99+` unread notification badges in one click — using Vinted's inbox API with safe rate-limit pacing and an automatic UI scroll-and-click fallback, plus a live progress counter and **Stop** button.
+
+### 5. Vinted Dark Mode
 - One-toggle dark theme at the top of the extension popup that preserves true photo colors and syncs across the price comparison bar, floating summary banners, and extension settings UI.
 
-### 5. Smart Window Management & Shortcuts
+### 6. Smart Window Management & Shortcuts
 - Opens results in a **docked side popup window** next to Vinted by default (3 widths, popup reuse, and **auto-close when returning to Vinted**).
 - Modifier shortcuts on the `H` button and portal pills:
   - `Ctrl` + click → open in background tab,
@@ -68,7 +71,7 @@
 
 - **Best price accuracy** comes from **Vinted**, **eBay**, and **eBay Sold**, which provide the highest match volume and automatic PLN averages.
 - **eBay Sold** requires being signed in to your `ebay.com` account in the browser.
-- All settings are stored locally via `chrome.storage.sync`. The extension uses no third-party tracking or analytics servers — it communicates only with Vinted, the selected resale portals, Google Lens, and the public NBP exchange-rate API.
+- All settings are stored locally via `chrome.storage.sync`. The extension uses no third-party tracking or analytics servers. It communicates only with Vinted, the selected resale portals, Google Lens, and the public NBP exchange-rate API.
 
 ---
 

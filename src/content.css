@@ -117,7 +117,8 @@ html.vinted-lens--hover-only .vinted-lens-btn:focus-visible {
 /* Disabled mode */
 html.vinted-lens--disabled .vinted-lens-btn,
 html.vinted-lens--disabled .vinted-price-bar,
-html.vinted-lens--disabled [data-vinted-relist-ui="1"] {
+html.vinted-lens--disabled [data-vinted-relist-ui="1"],
+html.vinted-lens--disabled [data-vinted-inbox-ui="1"] {
   display: none !important;
 }
 
@@ -568,7 +569,8 @@ html.vinted-lens--dark-mode .vinted-lens-btn,
 html.vinted-lens--dark-mode .vinted-price-bar,
 html.vinted-lens--dark-mode .vinted-portal-banner,
 html.vinted-lens--dark-mode .vinted-relist-btn,
-html.vinted-lens--dark-mode .vinted-relist-panel {
+html.vinted-lens--dark-mode .vinted-relist-panel,
+html.vinted-lens--dark-mode .vinted-inbox-read-all-btn {
   filter: invert(1) hue-rotate(180deg);
 }
 
@@ -579,7 +581,8 @@ html.vinted-lens--dark-mode .vinted-price-bar img,
 html.vinted-lens--dark-mode .vinted-price-bar svg,
 html.vinted-lens--dark-mode .vinted-portal-banner svg,
 html.vinted-lens--dark-mode .vinted-relist-btn svg,
-html.vinted-lens--dark-mode .vinted-relist-panel svg {
+html.vinted-lens--dark-mode .vinted-relist-panel svg,
+html.vinted-lens--dark-mode .vinted-inbox-read-all-btn svg {
   filter: none !important;
 }
 
@@ -1098,4 +1101,102 @@ html.vinted-lens--dark-mode .vinted-relist-panel,
   background: #d92d20;
   border-color: #d92d20;
   color: #ffffff;
+}
+
+/* =========================================================
+   Inbox "Odczytaj wszystkie" button
+   ========================================================= */
+.vinted-inbox-header-row {
+  display: flex !important;
+  align-items: center !important;
+  justify-content: space-between !important;
+  gap: 8px !important;
+}
+
+.vinted-inbox-read-all-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  height: 28px;
+  padding: 0 10px;
+  border: 1px solid #b4dce0;
+  border-radius: 999px;
+  background: #e6f4f5;
+  color: #006670;
+  font-family: "V-Inter", "V_INTER", "Inter", "Helvetica Neue", Arial, sans-serif;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1;
+  white-space: nowrap;
+  flex-shrink: 0;
+  cursor: pointer;
+  user-select: none;
+  box-sizing: border-box;
+  transition: background-color 0.14s ease, border-color 0.14s ease, color 0.14s ease, transform 0.12s ease;
+}
+
+.vinted-inbox-read-all-btn:hover {
+  background: #007782;
+  border-color: #007782;
+  color: #ffffff;
+}
+
+.vinted-inbox-read-all-btn:active {
+  transform: scale(0.97);
+}
+
+.vinted-inbox-read-all-btn.is-running {
+  background: #fdeceb;
+  border-color: #f5b8b4;
+  color: #c2271d;
+}
+
+.vinted-inbox-read-all-btn.is-running:hover {
+  background: #d92d20;
+  border-color: #d92d20;
+  color: #ffffff;
+}
+
+.vinted-inbox-read-all-btn.is-done {
+  background: #e7f6ec;
+  border-color: #b7e3c5;
+  color: #136f3a;
+}
+
+.vinted-inbox-read-all-btn__icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+html.vinted-lens--dark-mode .vinted-inbox-read-all-btn {
+  background: #14363a;
+  border-color: #1f5b63;
+  color: #7ee7ef;
+}
+
+html.vinted-lens--dark-mode .vinted-inbox-read-all-btn:hover {
+  background: #007782;
+  border-color: #007782;
+  color: #ffffff;
+}
+
+html.vinted-lens--dark-mode .vinted-inbox-read-all-btn.is-running {
+  background: #3d1c1b;
+  border-color: #6e2d2b;
+  color: #fca5a5;
+}
+
+html.vinted-lens--dark-mode .vinted-inbox-read-all-btn.is-running:hover {
+  background: #d92d20;
+  border-color: #d92d20;
+  color: #ffffff;
+}
+
+html.vinted-lens--dark-mode .vinted-inbox-read-all-btn.is-done {
+  background: #153523;
+  border-color: #235c3c;
+  color: #86efac;
 }

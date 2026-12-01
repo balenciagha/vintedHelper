@@ -3,6 +3,7 @@
 }
 
 :root {
+  color-scheme: light;
   --teal: #007782;
   --teal-dark: #005f68;
   --teal-soft: #e6f4f5;
@@ -14,7 +15,9 @@
   --muted: #5a656d;
 }
 
+html:has(body.is-dark),
 body.is-dark {
+  color-scheme: dark;
   --teal: #1da5b1;
   --teal-dark: #7ee7ef;
   --teal-soft: #14363a;
@@ -26,15 +29,31 @@ body.is-dark {
   --muted: #98a8b4;
 }
 
+html,
+body {
+  background: var(--bg);
+  border-radius: 14px;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+html::-webkit-scrollbar,
+body::-webkit-scrollbar {
+  display: none;
+  width: 0;
+  height: 0;
+}
+
 body {
   margin: 0;
-  width: 340px;
+  width: 364px;
   background: var(--bg);
   color: var(--text);
   font-family: "V-Inter", "V_INTER", "Inter", "Helvetica Neue", Arial, sans-serif;
   -webkit-font-smoothing: antialiased;
   font-size: 13px;
   line-height: 1.4;
+  overflow-x: hidden;
 }
 
 button,
@@ -46,15 +65,19 @@ select {
 .popup {
   display: flex;
   flex-direction: column;
+  border-radius: 14px;
+  overflow: hidden;
 }
 
 .header {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 14px 16px;
+  margin: 12px 12px 0;
+  padding: 12px 14px;
   background: var(--surface);
-  border-bottom: 1px solid var(--border);
+  border: 1px solid var(--border);
+  border-radius: 14px;
 }
 
 .brand {
@@ -69,7 +92,7 @@ select {
   justify-content: center;
   width: 34px;
   height: 34px;
-  border-radius: 9px;
+  border-radius: 10px;
   overflow: hidden;
   flex-shrink: 0;
 }
@@ -95,7 +118,7 @@ select {
 }
 
 .content {
-  padding: 12px;
+  padding: 10px 12px 12px;
   display: flex;
   flex-direction: column;
   gap: 10px;
@@ -109,7 +132,7 @@ select {
 .card {
   background: var(--surface);
   border: 1px solid var(--border);
-  border-radius: 12px;
+  border-radius: 14px;
   padding: 12px;
 }
 
@@ -120,7 +143,7 @@ select {
 .accordion {
   background: var(--surface);
   border: 1px solid var(--border);
-  border-radius: 12px;
+  border-radius: 14px;
   overflow: hidden;
   transition: border-color 0.14s ease;
 }
@@ -233,7 +256,7 @@ select {
   gap: 9px;
   padding: 8px 10px;
   border: 1px solid var(--border);
-  border-radius: 9px;
+  border-radius: 10px;
   cursor: pointer;
   transition: border-color 0.14s ease, background-color 0.14s ease;
 }
@@ -489,7 +512,7 @@ select {
 .portal-note {
   margin: 0;
   padding: 7px 9px;
-  border-radius: 8px;
+  border-radius: 10px;
   background: var(--teal-soft);
   color: var(--teal-dark);
   font-size: 11px;

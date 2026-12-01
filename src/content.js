@@ -23,6 +23,7 @@
   const OWN_IMG_ATTR = 'data-vinted-lens-own';
   const PRICE_BAR_ATTR = 'data-vinted-lens-price-bar';
   const RELIST_UI_ATTR = 'data-vinted-relist-ui';
+  const INBOX_UI_ATTR = 'data-vinted-inbox-ui';
   const MIN_PHOTO_EDGE = 88;
   const LOGO_ICON_URL = chrome.runtime.getURL('icons/h-mark.png');
 
@@ -471,10 +472,18 @@
     });
     removePriceBar();
     removeRelistUi();
+    removeInboxUi();
   }
 
   function removeRelistUi() {
     document.querySelectorAll(`[${RELIST_UI_ATTR}="1"]`).forEach((el) => el.remove());
+  }
+
+  function removeInboxUi() {
+    document.querySelectorAll(`[${INBOX_UI_ATTR}="1"]`).forEach((el) => el.remove());
+    document.querySelectorAll('.vinted-inbox-header-row').forEach((el) => {
+      el.classList.remove('vinted-inbox-header-row');
+    });
   }
 
   function removePriceBar() {
@@ -3672,6 +3681,440 @@
     syncPostPublishRelistPrompt();
   }
 
+  // =========================================================
+  // Inbox: "Odczytaj wszystkie" (Mark all unread messages read)
+  // =========================================================
+  const INBOX_READ_ALL_BTN_ID = 'vinted-inbox-read-all-btn';
+  const DOUBLE_CHECK_SVG =
+    '<svg viewBox="0 0 20 20" width="14" height="14" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" d="M2.5 10.6 5.6 13.7 12.1 6.8M7.6 13.7 10.2 13.7 17.5 6.8"/></svg>';
+
+  let inboxReadAllRunning = false;
+  let inboxReadAllAbort = false;
+
+  function isInboxPage() {
+    return /^\/inbox(?:\/|$)/i.test(location.pathname);
+  }
+
+  function getHeaderInboxUnreadBadgeCount() {
+    const inboxLink = document.querySelector('header a[href*="/inbox"]');
+    if (!inboxLink) return null;
+    const raw = cleanText(inboxLink.textContent || '');
+    const m = raw.match(/(\d+)\+?/);
+    return m ? parseInt(m[1], 10) : 0;
+  }
+
+  function findInboxHeadingContainer() {
+    const main = document.querySelector('main') || document.body;
+    if (!main) return null;
+
+    const titleRe =
+      /^(?:wiadomości|messages|inbox|nachrichten|messagerie|messaggi|mensajes|berichten|zprávy|správy|žinutės)$/i;
+
+    const candidates = main.querySelectorAll('h1, h2, h3, [role="heading"], span, div');
+    let headingEl = null;
+
+    for (const el of candidates) {
+      if (el.closest('header, nav') || el.closest(`[${INBOX_UI_ATTR}="1"]`)) continue;
+      if (el.children.length > 1) continue;
+      const txt = cleanText(el.textContent || '');
+      if (titleRe.test(txt) && isElementVisible(el)) {
+        headingEl = el;
+        break;
+      }
+    }
+
+    if (!headingEl) return null;
+
+    // Walk up 1–3 levels to find the top bar row of the left messages panel
+    let bar = headingEl.parentElement;
+    for (let i = 0; i < 3 && bar && bar !== main && bar !== document.body; i++) {
+      const rect = bar.getBoundingClientRect();
+      if (rect.width >= 180 && rect.height >= 34 && rect.height <= 88) {
+        return bar;
+      }
+      bar = bar.parentElement;
+    }
+
+    return headingEl.parentElement || null;
+  }
+
+  function getCsrfTokenForInbox() {
+    const meta = document.querySelector('meta[name="csrf-token"]');
+    return meta ? meta.getAttribute('content') || '' : '';
+  }
+
+  async function tryMarkConversationReadViaApi(convId) {
+    const csrf = getCsrfTokenForInbox();
+    const headers = {
+      Accept: 'application/json, text/plain, */*'
+    };
+    if (csrf) {
+      headers['X-CSRF-Token'] = csrf;
+    }
+
+    try {
+      const resp = await fetch(`${location.origin}/api/v2/conversations/${encodeURIComponent(convId)}`, {
+        method: 'GET',
+        credentials: 'same-origin',
+        headers
+      });
+      if (resp.status === 429) {
+        return 'rate_limited';
+      }
+      return resp.ok ? 'ok' : 'fail';
+    } catch {
+      return 'fail';
+    }
+  }
+
+  async function fetchInboxApiPage(page = 1, perPage = 50) {
+    try {
+      const resp = await fetch(
+        `${location.origin}/api/v2/inbox?page=${page}&per_page=${perPage}`,
+        {
+          method: 'GET',
+          credentials: 'same-origin',
+          headers: { Accept: 'application/json, text/plain, */*' }
+        }
+      );
+      if (resp.status === 429) {
+        return { status: 'rate_limited', conversations: [], totalPages: 0 };
+      }
+      if (!resp.ok) {
+        return { status: 'fail', conversations: [], totalPages: 0 };
+      }
+      const json = await resp.json();
+      const conversations = Array.isArray(json && json.conversations) ? json.conversations : [];
+      const totalPages =
+        (json && json.pagination && Number(json.pagination.total_pages)) || 1;
+      return { status: 'ok', conversations, totalPages };
+    } catch {
+      return { status: 'fail', conversations: [], totalPages: 0 };
+    }
+  }
+
+  async function runApiMarkAllRead(updateLabel) {
+    const firstPage = await fetchInboxApiPage(1, 50);
+    if (firstPage.status !== 'ok') {
+      return { supported: false, count: 0 };
+    }
+
+    const unreadIds = [];
+    const seenIds = new Set();
+    const collectFromList = (list) => {
+      for (const c of list || []) {
+        if (!c || !c.id) continue;
+        const isUnread =
+          c.is_unread === true ||
+          c.unread === true ||
+          (typeof c.unread_count === 'number' && c.unread_count > 0);
+        if (isUnread && !seenIds.has(String(c.id))) {
+          seenIds.add(String(c.id));
+          unreadIds.push(String(c.id));
+        }
+      }
+    };
+
+    collectFromList(firstPage.conversations);
+
+    // Fetch up to 15 pages of inbox to collect all unread conversation IDs (handles 99+ unread!)
+    const maxPages = Math.min(firstPage.totalPages || 1, 15);
+    for (let p = 2; p <= maxPages && !inboxReadAllAbort; p++) {
+      updateLabel(`Skanuję (${unreadIds.length})… Stop`);
+      await sleepMs(160);
+      const next = await fetchInboxApiPage(p, 50);
+      if (next.status === 'rate_limited') {
+        await sleepMs(2200);
+        continue;
+      }
+      if (next.status !== 'ok' || next.conversations.length === 0) {
+        break;
+      }
+      collectFromList(next.conversations);
+    }
+
+    if (unreadIds.length === 0) {
+      // If header badge still shows > 0, let UI fallback check visible unread rows
+      const badgeCount = getHeaderInboxUnreadBadgeCount();
+      if (badgeCount && badgeCount > 0) {
+        return { supported: false, count: 0 };
+      }
+      return { supported: true, count: 0 };
+    }
+
+    // Verify on the 1st unread conversation that GET /api/v2/conversations/<id> truly marks it read
+    const testId = unreadIds[0];
+    const testStatus = await tryMarkConversationReadViaApi(testId);
+    if (testStatus === 'fail') {
+      return { supported: false, count: 0 };
+    }
+    await sleepMs(260);
+    const verifyPage = await fetchInboxApiPage(1, 50);
+    if (verifyPage.status === 'ok') {
+      const match = verifyPage.conversations.find((c) => c && String(c.id) === testId);
+      if (match && (match.is_unread === true || match.unread === true)) {
+        // GET alone didn't clear is_unread on this Vinted version — switch seamlessly to UI click reader
+        return { supported: false, count: 0 };
+      }
+    }
+
+    let markedCount = 1;
+    updateLabel(`Odczytuję (${markedCount}/${unreadIds.length})… Stop`);
+
+    for (let i = 1; i < unreadIds.length && !inboxReadAllAbort; i++) {
+      const id = unreadIds[i];
+      await sleepMs(210);
+      let res = await tryMarkConversationReadViaApi(id);
+      if (res === 'rate_limited') {
+        updateLabel(`Chwila przerwy (${markedCount}/${unreadIds.length})…`);
+        await sleepMs(2600);
+        if (inboxReadAllAbort) break;
+        res = await tryMarkConversationReadViaApi(id);
+      }
+      if (res === 'ok') {
+        markedCount++;
+        updateLabel(`Odczytuję (${markedCount}/${unreadIds.length})… Stop`);
+      }
+    }
+
+    return { supported: true, count: markedCount };
+  }
+
+  function findInboxListScrollContainer() {
+    const main = document.querySelector('main') || document.body;
+    if (!main) return null;
+    const links = Array.from(main.querySelectorAll('a[href*="/inbox/"]')).filter(isElementVisible);
+    if (links.length === 0) return null;
+
+    let cur = links[0].parentElement;
+    for (let i = 0; i < 8 && cur && cur !== document.body; i++) {
+      const st = window.getComputedStyle(cur);
+      if (
+        (st.overflowY === 'auto' || st.overflowY === 'scroll') &&
+        cur.scrollHeight > cur.clientHeight + 20
+      ) {
+        return cur;
+      }
+      cur = cur.parentElement;
+    }
+    return links[0].closest('ul, nav, aside, section') || links[0].parentElement;
+  }
+
+  function isInboxRowLikelyUnread(rowEl) {
+    if (!rowEl) return false;
+    const cls = (rowEl.className && typeof rowEl.className === 'string' ? rowEl.className : '').toLowerCase();
+    if (cls.includes('unread')) return true;
+
+    const aria = (rowEl.getAttribute('aria-label') || '').toLowerCase();
+    if (/nieprzeczytan|nieodczytan|unread/.test(aria)) return true;
+
+    if (
+      rowEl.querySelector(
+        '[class*="unread" i], [data-testid*="unread" i], [class*="dot" i], [class*="indicator" i], [class*="badge" i]'
+      )
+    ) {
+      return true;
+    }
+
+    // Check for small colored unread indicator dot (e.g., teal/red circle <= 14px)
+    const smallEls = rowEl.querySelectorAll('span, div');
+    for (const el of smallEls) {
+      if (el.children.length > 0 || (el.textContent || '').trim().length > 0) continue;
+      const r = el.getBoundingClientRect();
+      if (r.width >= 5 && r.width <= 14 && r.height >= 5 && r.height <= 14) {
+        const st = window.getComputedStyle(el);
+        const bg = st.backgroundColor || '';
+        if (bg && bg !== 'rgba(0, 0, 0, 0)' && bg !== 'transparent') {
+          return true;
+        }
+      }
+    }
+
+    // Check bold text elements inside the conversation snippet (unread rows use bold title/preview)
+    const textEls = rowEl.querySelectorAll('p, span, div, h3, h4');
+    let boldCount = 0;
+    for (const el of textEls) {
+      if (el.children.length > 0) continue;
+      const txt = (el.textContent || '').trim();
+      if (txt.length < 3) continue;
+      const fw = parseInt(window.getComputedStyle(el).fontWeight, 10) || 400;
+      if (fw >= 600) {
+        boldCount++;
+      }
+    }
+    return boldCount >= 2;
+  }
+
+  async function runUiMarkAllRead(updateLabel) {
+    const main = document.querySelector('main') || document.body;
+    if (!main) return 0;
+
+    const visitedIds = new Set();
+    let clickedCount = 0;
+    let stagnantScrolls = 0;
+
+    const scrollBox = findInboxListScrollContainer();
+
+    for (let round = 0; round < 60 && !inboxReadAllAbort; round++) {
+      const badgeCount = getHeaderInboxUnreadBadgeCount();
+      if (badgeCount === 0 && clickedCount > 0) {
+        break;
+      }
+
+      const links = Array.from(main.querySelectorAll('a[href*="/inbox/"]')).filter((a) => {
+        if (!isElementVisible(a)) return false;
+        const m = (a.getAttribute('href') || '').match(/\/inbox\/(\d+)/);
+        return Boolean(m && !visitedIds.has(m[1]));
+      });
+
+      const unreadLinks = links.filter((a) => {
+        const row = a.closest('li, [role="listitem"]') || a;
+        return isInboxRowLikelyUnread(row);
+      });
+
+      const batch = unreadLinks.length > 0 ? unreadLinks : (badgeCount && badgeCount > 0 ? links.slice(0, 12) : []);
+
+      if (batch.length === 0) {
+        if (!scrollBox) break;
+        const prevTop = scrollBox.scrollTop;
+        scrollBox.scrollTop = prevTop + Math.max(scrollBox.clientHeight * 0.85, 320);
+        await sleepMs(650);
+        if (Math.abs(scrollBox.scrollTop - prevTop) < 5) {
+          stagnantScrolls++;
+          if (stagnantScrolls >= 2) break;
+        } else {
+          stagnantScrolls = 0;
+        }
+        continue;
+      }
+
+      stagnantScrolls = 0;
+      for (const link of batch) {
+        if (inboxReadAllAbort) break;
+        const m = (link.getAttribute('href') || '').match(/\/inbox\/(\d+)/);
+        if (!m) continue;
+        visitedIds.add(m[1]);
+
+        try {
+          link.scrollIntoView({ behavior: 'instant', block: 'nearest' });
+        } catch {
+          // Ignore
+        }
+        link.click();
+        clickedCount++;
+        updateLabel(`Odczytuję (${clickedCount})… Stop`);
+        await sleepMs(340);
+
+        const nowBadge = getHeaderInboxUnreadBadgeCount();
+        if (nowBadge === 0) {
+          return clickedCount;
+        }
+      }
+
+      if (scrollBox && !inboxReadAllAbort) {
+        scrollBox.scrollTop += Math.max(scrollBox.clientHeight * 0.75, 280);
+        await sleepMs(500);
+      }
+    }
+
+    return clickedCount;
+  }
+
+  async function handleInboxReadAllClick(btn) {
+    if (inboxReadAllRunning) {
+      inboxReadAllAbort = true;
+      return;
+    }
+
+    inboxReadAllRunning = true;
+    inboxReadAllAbort = false;
+    btn.classList.add('is-running');
+    btn.classList.remove('is-done');
+
+    const labelEl = btn.querySelector('.vinted-inbox-read-all-btn__label');
+    const updateLabel = (text) => {
+      if (labelEl) labelEl.textContent = text;
+    };
+
+    updateLabel('Sprawdzam… Stop');
+
+    try {
+      let totalRead = 0;
+      const apiRes = await runApiMarkAllRead(updateLabel);
+      if (apiRes.supported) {
+        totalRead = apiRes.count;
+      } else if (!inboxReadAllAbort) {
+        totalRead = await runUiMarkAllRead(updateLabel);
+      }
+
+      btn.classList.remove('is-running');
+      btn.classList.add('is-done');
+
+      if (inboxReadAllAbort) {
+        updateLabel(totalRead > 0 ? `Zatrzymano (${totalRead})` : 'Zatrzymano');
+      } else if (totalRead > 0) {
+        updateLabel(`✓ Odczytano (${totalRead})`);
+        if (apiRes.supported) {
+          // Refresh inbox cleanly so Vinted's red 99+ header badge & list update right away
+          setTimeout(() => {
+            if (isInboxPage()) {
+              location.reload();
+            }
+          }, 900);
+        }
+      } else {
+        updateLabel('✓ Wszystko odczytane');
+      }
+
+      setTimeout(() => {
+        if (!inboxReadAllRunning && btn.isConnected) {
+          btn.classList.remove('is-done');
+          updateLabel('Odczytaj wszystkie');
+        }
+      }, 4000);
+    } catch {
+      btn.classList.remove('is-running');
+      updateLabel('Odczytaj wszystkie');
+    } finally {
+      inboxReadAllRunning = false;
+      inboxReadAllAbort = false;
+    }
+  }
+
+  function syncInboxReadAllButton() {
+    if (!settings.enabled || !isInboxPage()) {
+      removeInboxUi();
+      return;
+    }
+
+    if (document.getElementById(INBOX_READ_ALL_BTN_ID)) {
+      return;
+    }
+
+    const headerBar = findInboxHeadingContainer();
+    if (!headerBar) {
+      return;
+    }
+
+    headerBar.classList.add('vinted-inbox-header-row');
+
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.id = INBOX_READ_ALL_BTN_ID;
+    btn.className = 'vinted-inbox-read-all-btn';
+    btn.setAttribute(INBOX_UI_ATTR, '1');
+    btn.title = 'Oznacz wszystkie nieodczytane wiadomości jako przeczytane (kliknij ponownie, aby zatrzymać)';
+    btn.innerHTML = `<span class="vinted-inbox-read-all-btn__icon">${DOUBLE_CHECK_SVG}</span><span class="vinted-inbox-read-all-btn__label">Odczytaj wszystkie</span>`;
+
+    btn.addEventListener('click', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      handleInboxReadAllClick(btn);
+    });
+
+    headerBar.appendChild(btn);
+  }
+
   function scanPage() {
     scanScheduled = false;
 
@@ -3684,6 +4127,7 @@
     syncPriceBar();
     syncVintedCatalogCompBanner();
     syncRelistFeature();
+    syncInboxReadAllButton();
 
     const images = document.querySelectorAll('img');
     for (const img of images) {
@@ -3742,7 +4186,8 @@
               node.nodeType === Node.ELEMENT_NODE &&
               !node.hasAttribute(BTN_ATTR) &&
               !node.hasAttribute(PRICE_BAR_ATTR) &&
-              !node.hasAttribute(RELIST_UI_ATTR)
+              !node.hasAttribute(RELIST_UI_ATTR) &&
+              !node.hasAttribute(INBOX_UI_ATTR)
             ) {
               scheduleScan();
               return;
@@ -3796,7 +4241,8 @@
           e.target instanceof Element &&
           (e.target.closest(`[${BTN_ATTR}="1"]`) ||
             e.target.closest(`[${PRICE_BAR_ATTR}="1"]`) ||
-            e.target.closest(`[${RELIST_UI_ATTR}="1"]`))
+            e.target.closest(`[${RELIST_UI_ATTR}="1"]`) ||
+            e.target.closest(`[${INBOX_UI_ATTR}="1"]`))
         ) {
           return;
         }
