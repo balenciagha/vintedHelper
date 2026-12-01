@@ -3972,6 +3972,144 @@
     return `Odczytuję (${clickedCount})… Stop`;
   }
 
+  function findInboxRightPane(sidebar) {
+    const main = document.querySelector('main') || document.body;
+    if (!main) return null;
+    const sidebarRight = sidebar ? sidebar.getBoundingClientRect().right : window.innerWidth * 0.35;
+
+    if (sidebar && sidebar.parentElement) {
+      const sibling = Array.from(sidebar.parentElement.children).find((el) => {
+        if (el === sidebar || !isElementVisible(el)) return false;
+        const r = el.getBoundingClientRect();
+        return r.left >= sidebarRight - 24 && r.width >= 240 && r.height >= 200;
+      });
+      if (sibling) return sibling;
+    }
+
+    const msgInput = main.querySelector(
+      'textarea, input[placeholder*="wiadomo" i], input[placeholder*="message" i], [contenteditable="true"]'
+    );
+    if (msgInput) {
+      let cur = msgInput.parentElement;
+      for (let i = 0; i < 8 && cur && cur !== main && cur !== document.body; i++) {
+        const r = cur.getBoundingClientRect();
+        if (r.left >= sidebarRight - 24 && r.height >= 260 && r.width >= 260) {
+          return cur;
+        }
+        cur = cur.parentElement;
+      }
+    }
+
+    return null;
+  }
+
+  function getInboxRightPaneSignature(rightPane) {
+    if (!rightPane || !rightPane.isConnected) return '';
+    const txt = cleanText(rightPane.textContent || '');
+    return `${txt.slice(0, 260)}|${txt.length}`;
+  }
+
+  function hasInboxRightPaneLoader(rightPane) {
+    const scope = rightPane && rightPane.isConnected ? rightPane : document.querySelector('main');
+    if (!scope) return false;
+    const sidebarCutoff = rightPane ? 0 : window.innerWidth * 0.38;
+    const loaders = scope.querySelectorAll(
+      '[role="progressbar"], [aria-busy="true"], [class*="loader" i], [class*="spinner" i], [class*="loading" i], [class*="skeleton" i], [data-testid*="loader" i], [data-testid*="spinner" i]'
+    );
+    for (const el of loaders) {
+      if (!isElementVisible(el)) continue;
+      const r = el.getBoundingClientRect();
+      if (r.width > 0 && r.height > 0 && r.left >= sidebarCutoff) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  function getInboxRowUsername(rowEl) {
+    if (!rowEl) return '';
+    const candidates = rowEl.querySelectorAll('h1, h2, h3, h4, strong, b, span, p, div');
+    for (const el of candidates) {
+      if (el.children.length > 0) continue;
+      const txt = cleanText(el.textContent || '');
+      if (txt.length < 2 || txt.length > 40) continue;
+      if (/\b(?:sekund|minut|godzin|dzień|dni|tydz|mies|rok|ago|min|hr|day|week)\b/i.test(txt)) {
+        continue;
+      }
+      return txt.toLowerCase();
+    }
+    return '';
+  }
+
+  async function waitForInboxConversationLoaded({
+    row,
+    rightPane,
+    prevPath,
+    prevRightSig,
+    expectedName,
+    wasUnread,
+    prevBadge
+  }) {
+    const alreadyOpen =
+      Boolean(expectedName && prevRightSig && prevRightSig.toLowerCase().includes(expectedName)) &&
+      !wasUnread;
+
+    if (alreadyOpen) {
+      await sleepMs(320);
+      return;
+    }
+
+    // Give React a brief moment to kick off navigation & render any loading spinner
+    await sleepMs(260);
+
+    const startTs = Date.now();
+    const maxWaitMs = wasUnread ? 5000 : 3200;
+    let contentReadyAt = 0;
+
+    while (Date.now() - startTs < maxWaitMs && !inboxReadAllAbort && isInboxPage()) {
+      const hasLoader = hasInboxRightPaneLoader(rightPane);
+      const curSig = getInboxRightPaneSignature(rightPane);
+      const pathChanged = location.pathname !== prevPath;
+      const sigChanged = Boolean(curSig && curSig !== prevRightSig);
+      const nameInPane = Boolean(expectedName && curSig && curSig.toLowerCase().includes(expectedName));
+      const nowBadge = getHeaderInboxUnreadBadgeCount();
+      const badgeDropped =
+        typeof prevBadge === 'number' && typeof nowBadge === 'number' && nowBadge < prevBadge;
+      const unreadCleared = wasUnread && row.isConnected && !isInboxRowLikelyUnread(row);
+
+      const contentLoaded = !hasLoader && (sigChanged || nameInPane || (pathChanged && curSig.length > 20));
+
+      if (contentLoaded) {
+        if (!contentReadyAt) {
+          contentReadyAt = Date.now();
+        }
+
+        if (wasUnread) {
+          // Stop waiting once the unread highlight or badge actually clears (plus short settle),
+          // or after 900ms of fully loaded conversation content (handles 99+ badge where number stays 99)
+          if (unreadCleared || badgeDropped) {
+            await sleepMs(220);
+            return;
+          }
+          if (Date.now() - contentReadyAt >= 900) {
+            return;
+          }
+        } else if (Date.now() - contentReadyAt >= 240) {
+          return;
+        }
+      } else {
+        contentReadyAt = 0;
+      }
+
+      await sleepMs(120);
+    }
+
+    // Final brief settle if we hit the timeout cap
+    if (!inboxReadAllAbort) {
+      await sleepMs(200);
+    }
+  }
+
   async function runSequentialInboxMarkAllRead(updateLabel) {
     const { sidebar, scrollBox } = findInboxSidebarAndScrollBox();
     const root = scrollBox || sidebar || document.querySelector('main') || document.body;
@@ -4042,6 +4180,11 @@
       const { row, clickTarget } = nextEntry;
       const key = getInboxRowKey(row);
       const looksUnread = isInboxRowLikelyUnread(row);
+      const rightPane = findInboxRightPane(sidebar);
+      const prevPath = location.pathname;
+      const prevRightSig = getInboxRightPaneSignature(rightPane);
+      const expectedName = getInboxRowUsername(row);
+      const prevBadge = getHeaderInboxUnreadBadgeCount();
 
       visitedRows.add(row);
       if (key) visitedKeys.add(key);
@@ -4062,8 +4205,18 @@
       clickedCount++;
       updateLabel(formatReadProgressLabel(clickedCount));
 
-      // Give Vinted slightly more time on unread threads to complete its mark-as-read request
-      await sleepMs(looksUnread ? 520 : 320);
+      // Wait until the clicked conversation actually loads in the right pane & marks read
+      await waitForInboxConversationLoaded({
+        row,
+        rightPane,
+        prevPath,
+        prevRightSig,
+        expectedName,
+        wasUnread: looksUnread,
+        prevBadge
+      });
+
+      updateLabel(formatReadProgressLabel(clickedCount));
 
       if (canTrustZeroBadge && getHeaderInboxUnreadBadgeCount() === 0) {
         return { count: clickedCount, allCleared: true };
