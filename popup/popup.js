@@ -27,11 +27,18 @@
     badgeMode: document.getElementById('badge-mode'),
     badgeLang: document.getElementById('badge-lang'),
     badgeRelist: document.getElementById('badge-relist'),
+    badgeInbox: document.getElementById('badge-inbox'),
+    accordionInbox: document.getElementById('accordion-inbox'),
+    inboxReadAllBtn: document.getElementById('inboxReadAllBtn'),
+    inboxReadAllLabel: document.getElementById('inboxReadAllLabel'),
+    inboxReadAllState: document.getElementById('inboxReadAllState'),
     accordions: Array.from(document.querySelectorAll('details.accordion[data-group="settings"]')),
     status: document.getElementById('status')
   };
 
   let statusTimer = null;
+  let inboxPollTimer = null;
+  let activeTabId = null;
   const portalCheckboxes = new Map();
 
   function buildPortalChips() {
@@ -170,6 +177,114 @@
     updateVisibilityStates(next);
     chrome.storage.sync.set(next, () => {
       showSavedStatus();
+      refreshInboxStatus();
+    });
+  }
+
+  function stopInboxPolling() {
+    if (inboxPollTimer) {
+      clearInterval(inboxPollTimer);
+      inboxPollTimer = null;
+    }
+  }
+
+  function startInboxPolling() {
+    if (inboxPollTimer) return;
+    inboxPollTimer = setInterval(refreshInboxStatus, 450);
+  }
+
+  function renderInboxStatus(info) {
+    if (!els.inboxReadAllBtn || !els.inboxReadAllLabel || !els.inboxReadAllState) {
+      return;
+    }
+
+    const isInbox = Boolean(info && info.isInbox);
+    const isEnabled = Boolean(info && info.enabled);
+    const state = (info && info.state) || { running: false, done: false, label: 'Odczytaj wszystkie' };
+
+    els.inboxReadAllBtn.classList.toggle('is-running', Boolean(state.running));
+    els.inboxReadAllBtn.classList.toggle('is-done', Boolean(state.done && !state.running));
+    els.inboxReadAllLabel.textContent = state.label || 'Odczytaj wszystkie';
+
+    if (state.running) {
+      els.inboxReadAllBtn.disabled = false;
+      els.inboxReadAllState.textContent = 'Trwa oznaczanie wiadomości. Kliknij ponownie, aby zatrzymać.';
+      els.inboxReadAllState.classList.add('is-ready');
+      if (els.badgeInbox) els.badgeInbox.textContent = 'Działa...';
+      startInboxPolling();
+      return;
+    }
+
+    stopInboxPolling();
+
+    if (!isInbox) {
+      els.inboxReadAllBtn.disabled = true;
+      els.inboxReadAllState.textContent = 'Nie jesteś teraz na stronie swoich wiadomości na Vinted.';
+      els.inboxReadAllState.classList.remove('is-ready');
+      if (els.badgeInbox) els.badgeInbox.textContent = 'Skrzynka';
+      return;
+    }
+
+    if (!isEnabled) {
+      els.inboxReadAllBtn.disabled = true;
+      els.inboxReadAllState.textContent = 'Włącz wtyczkę u góry popupu, aby użyć tej funkcji.';
+      els.inboxReadAllState.classList.remove('is-ready');
+      if (els.badgeInbox) els.badgeInbox.textContent = 'Wył.';
+      return;
+    }
+
+    els.inboxReadAllBtn.disabled = false;
+    els.inboxReadAllState.textContent = state.done
+      ? 'Zakończono sprawdzanie skrzynki.'
+      : 'Wykryto stronę wiadomości Vinted. Możesz uruchomić odczytywanie.';
+    els.inboxReadAllState.classList.add('is-ready');
+    if (els.badgeInbox) els.badgeInbox.textContent = 'Na /inbox';
+  }
+
+  function refreshInboxStatus() {
+    if (!chrome.tabs || !chrome.tabs.query) {
+      renderInboxStatus({ isInbox: false, enabled: false });
+      return;
+    }
+
+    chrome.tabs.query({ active: true, currentWindow: true }, (tabs) => {
+      const tab = tabs && tabs[0];
+      if (!tab || typeof tab.id !== 'number') {
+        activeTabId = null;
+        renderInboxStatus({ isInbox: false, enabled: false });
+        return;
+      }
+
+      activeTabId = tab.id;
+      chrome.tabs.sendMessage(tab.id, { type: 'INBOX_READ_ALL_STATUS' }, (resp) => {
+        if (chrome.runtime.lastError || !resp || !resp.ok) {
+          renderInboxStatus({ isInbox: false, enabled: false });
+          return;
+        }
+        renderInboxStatus(resp);
+      });
+    });
+  }
+
+  function handleInboxReadAllButtonClick() {
+    if (typeof activeTabId !== 'number') {
+      refreshInboxStatus();
+      return;
+    }
+
+    chrome.tabs.sendMessage(activeTabId, { type: 'INBOX_READ_ALL_TRIGGER' }, (resp) => {
+      if (chrome.runtime.lastError || !resp) {
+        renderInboxStatus({ isInbox: false, enabled: false });
+        return;
+      }
+
+      if (!resp.ok && resp.reason === 'not_inbox') {
+        renderInboxStatus({ isInbox: false, enabled: true, state: resp.state });
+        return;
+      }
+
+      renderInboxStatus({ isInbox: true, enabled: true, state: resp.state });
+      startInboxPolling();
     });
   }
 
@@ -184,12 +299,22 @@
           other.open = false;
         }
       });
+      if (details === els.accordionInbox) {
+        refreshInboxStatus();
+      }
     });
   });
 
+  if (els.inboxReadAllBtn) {
+    els.inboxReadAllBtn.addEventListener('click', handleInboxReadAllButtonClick);
+  }
+
   chrome.storage.sync.get(DEFAULT_SETTINGS, (stored) => {
     render(normalizeSettings(stored));
+    refreshInboxStatus();
   });
+
+  window.addEventListener('unload', stopInboxPolling);
 
   els.enabled.addEventListener('change', save);
   els.vintedDarkMode.addEventListener('change', save);

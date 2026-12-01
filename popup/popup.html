@@ -287,6 +287,46 @@
         </div>
       </details>
 
+      <!-- Kategoria 5: Wiadomości -->
+      <details class="accordion" data-group="settings" id="accordion-inbox">
+        <summary class="accordion__summary">
+          <span class="accordion__left">
+            <span class="accordion__icon" aria-hidden="true">
+              <svg viewBox="0 0 20 20" width="15" height="15">
+                <path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M3.5 5.5A2 2 0 0 1 5.5 3.5h9a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2H8l-3.5 2.5V14.5h-1a2 2 0 0 1 0-4V5.5Z"/>
+                <path fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" d="M6.8 8.8 8.7 10.7 13.2 6.3"/>
+              </svg>
+            </span>
+            <span class="accordion__title">Wiadomości</span>
+          </span>
+          <span class="accordion__right">
+            <span class="accordion__badge" id="badge-inbox">Skrzynka</span>
+            <span class="accordion__chevron" aria-hidden="true">
+              <svg viewBox="0 0 20 20" width="14" height="14">
+                <path d="M5.5 7.75 10 12.25l4.5-4.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+              </svg>
+            </span>
+          </span>
+        </summary>
+
+        <div class="accordion__body">
+          <p class="inbox-notice">
+            <strong>Uwaga:</strong> Aby ta funkcja zadziałała, musisz mieć otwartą stronę swoich wiadomości na Vinted (<code>/inbox</code>). Na innej stronie przycisk nie będzie działać.
+          </p>
+
+          <button type="button" class="inbox-action-btn" id="inboxReadAllBtn" disabled>
+            <span class="inbox-action-btn__icon" aria-hidden="true">
+              <svg viewBox="0 0 20 20" width="15" height="15">
+                <path d="M1.8 10.5 5.2 14l6.8-7.2M7.6 14l1.1 1.1 8.5-9" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/>
+              </svg>
+            </span>
+            <span class="inbox-action-btn__label" id="inboxReadAllLabel">Odczytaj wszystkie</span>
+          </button>
+
+          <p class="inbox-state" id="inboxReadAllState">Sprawdzanie aktywnej karty...</p>
+        </div>
+      </details>
+
       <footer class="footer">
         <div class="status" id="status" aria-live="polite"></div>
       </footer>

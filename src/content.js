@@ -4312,6 +4312,7 @@
   function triggerInboxReadAll() {
     if (inboxReadAllRunning) {
       inboxReadAllAbort = true;
+      inboxReadAllState.label = 'Zatrzymywanie...';
       return { ok: true, state: getInboxReadAllState() };
     }
 

@@ -512,3 +512,112 @@ select {
   font-size: 11px;
   line-height: 1.4;
 }
+
+.inbox-notice {
+  margin: 0 0 10px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--teal-soft);
+  color: var(--teal-dark);
+  font-size: 11px;
+  line-height: 1.45;
+}
+
+.inbox-notice code {
+  padding: 1px 4px;
+  border-radius: 4px;
+  background: rgba(0, 0, 0, 0.08);
+  font-size: 10.5px;
+}
+
+body.is-dark .inbox-notice code {
+  background: rgba(255, 255, 255, 0.1);
+}
+
+.inbox-action-btn {
+  width: 100%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  height: 36px;
+  padding: 0 14px;
+  border: 1px solid var(--teal);
+  border-radius: 999px;
+  background: var(--teal-soft);
+  color: var(--teal-dark);
+  font-size: 12.5px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+  user-select: none;
+  transition: background-color 0.14s ease, border-color 0.14s ease, color 0.14s ease, opacity 0.14s ease;
+}
+
+.inbox-action-btn:hover:not(:disabled) {
+  background: var(--teal);
+  border-color: var(--teal);
+  color: #ffffff;
+}
+
+.inbox-action-btn:disabled {
+  opacity: 0.48;
+  cursor: not-allowed;
+  border-color: var(--border);
+  background: var(--bg);
+  color: var(--muted);
+}
+
+.inbox-action-btn.is-running {
+  background: #fdeceb;
+  border-color: #f5b8b4;
+  color: #c2271d;
+}
+
+.inbox-action-btn.is-running:hover:not(:disabled) {
+  background: #d92d20;
+  border-color: #d92d20;
+  color: #ffffff;
+}
+
+.inbox-action-btn.is-done {
+  background: #e7f6ec;
+  border-color: #b7e3c5;
+  color: #136f3a;
+}
+
+body.is-dark .inbox-action-btn.is-running {
+  background: #3d1c1b;
+  border-color: #6e2d2b;
+  color: #fca5a5;
+}
+
+body.is-dark .inbox-action-btn.is-running:hover:not(:disabled) {
+  background: #d92d20;
+  border-color: #d92d20;
+  color: #ffffff;
+}
+
+body.is-dark .inbox-action-btn.is-done {
+  background: #153523;
+  border-color: #235c3c;
+  color: #86efac;
+}
+
+.inbox-action-btn__icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.inbox-state {
+  margin: 7px 2px 0;
+  font-size: 11px;
+  color: var(--muted);
+  text-align: center;
+}
+
+.inbox-state.is-ready {
+  color: var(--teal-dark);
+}
