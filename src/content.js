@@ -3810,33 +3810,62 @@
   }
 
   async function runApiMarkAllRead(updateLabel) {
+    // Fast check on page 1 ONLY first; if API doesn't expose unread or GET doesn't clear it,
+    // immediately fall back to the live UI reader in < 400ms (zero wasted scanning).
     const firstPage = await fetchInboxApiPage(1, 50);
-    if (firstPage.status !== 'ok') {
+    if (firstPage.status !== 'ok' || firstPage.conversations.length === 0) {
       return { supported: false, count: 0 };
     }
 
-    const unreadIds = [];
-    const seenIds = new Set();
-    const collectFromList = (list) => {
+    const extractUnreadIds = (list) => {
+      const ids = [];
       for (const c of list || []) {
         if (!c || !c.id) continue;
         const isUnread =
           c.is_unread === true ||
           c.unread === true ||
           (typeof c.unread_count === 'number' && c.unread_count > 0);
-        if (isUnread && !seenIds.has(String(c.id))) {
-          seenIds.add(String(c.id));
-          unreadIds.push(String(c.id));
+        if (isUnread) {
+          ids.push(String(c.id));
         }
       }
+      return ids;
     };
 
-    collectFromList(firstPage.conversations);
+    const page1Unread = extractUnreadIds(firstPage.conversations);
+    if (page1Unread.length === 0) {
+      return { supported: false, count: 0 };
+    }
 
-    // Fetch up to 15 pages of inbox to collect all unread conversation IDs (handles 99+ unread!)
-    const maxPages = Math.min(firstPage.totalPages || 1, 15);
+    // Verify on the very 1st unread conversation that GET /api/v2/conversations/<id> truly clears unread
+    const testId = page1Unread[0];
+    const testStatus = await tryMarkConversationReadViaApi(testId);
+    if (testStatus !== 'ok') {
+      return { supported: false, count: 0 };
+    }
+    await sleepMs(300);
+    const verifyPage = await fetchInboxApiPage(1, 50);
+    if (verifyPage.status !== 'ok') {
+      return { supported: false, count: 0 };
+    }
+    const verifyMatch = verifyPage.conversations.find((c) => c && String(c.id) === testId);
+    if (!verifyMatch || verifyMatch.is_unread === true || verifyMatch.unread === true) {
+      // GET alone does not mark conversations read on Vinted — switch straight to live UI click reader
+      return { supported: false, count: 0 };
+    }
+
+    const unreadIds = [];
+    const seenIds = new Set([testId]);
+    for (const id of page1Unread) {
+      if (!seenIds.has(id)) {
+        seenIds.add(id);
+        unreadIds.push(id);
+      }
+    }
+
+    const maxPages = Math.min(firstPage.totalPages || 1, 20);
     for (let p = 2; p <= maxPages && !inboxReadAllAbort; p++) {
-      updateLabel(`Skanuję (${unreadIds.length})… Stop`);
+      updateLabel(`Skanuję (${unreadIds.length + 1})… Stop`);
       await sleepMs(160);
       const next = await fetchInboxApiPage(p, 50);
       if (next.status === 'rate_limited') {
@@ -3846,171 +3875,257 @@
       if (next.status !== 'ok' || next.conversations.length === 0) {
         break;
       }
-      collectFromList(next.conversations);
-    }
-
-    if (unreadIds.length === 0) {
-      // If header badge still shows > 0, let UI fallback check visible unread rows
-      const badgeCount = getHeaderInboxUnreadBadgeCount();
-      if (badgeCount && badgeCount > 0) {
-        return { supported: false, count: 0 };
-      }
-      return { supported: true, count: 0 };
-    }
-
-    // Verify on the 1st unread conversation that GET /api/v2/conversations/<id> truly marks it read
-    const testId = unreadIds[0];
-    const testStatus = await tryMarkConversationReadViaApi(testId);
-    if (testStatus === 'fail') {
-      return { supported: false, count: 0 };
-    }
-    await sleepMs(260);
-    const verifyPage = await fetchInboxApiPage(1, 50);
-    if (verifyPage.status === 'ok') {
-      const match = verifyPage.conversations.find((c) => c && String(c.id) === testId);
-      if (match && (match.is_unread === true || match.unread === true)) {
-        // GET alone didn't clear is_unread on this Vinted version — switch seamlessly to UI click reader
-        return { supported: false, count: 0 };
+      for (const id of extractUnreadIds(next.conversations)) {
+        if (!seenIds.has(id)) {
+          seenIds.add(id);
+          unreadIds.push(id);
+        }
       }
     }
 
     let markedCount = 1;
-    updateLabel(`Odczytuję (${markedCount}/${unreadIds.length})… Stop`);
+    const totalTarget = unreadIds.length + 1;
+    updateLabel(`Odczytuję (${markedCount}/${totalTarget})… Stop`);
 
-    for (let i = 1; i < unreadIds.length && !inboxReadAllAbort; i++) {
+    for (let i = 0; i < unreadIds.length && !inboxReadAllAbort; i++) {
       const id = unreadIds[i];
-      await sleepMs(210);
+      await sleepMs(220);
       let res = await tryMarkConversationReadViaApi(id);
       if (res === 'rate_limited') {
-        updateLabel(`Chwila przerwy (${markedCount}/${unreadIds.length})…`);
+        updateLabel(`Przerwa (${markedCount}/${totalTarget})…`);
         await sleepMs(2600);
         if (inboxReadAllAbort) break;
         res = await tryMarkConversationReadViaApi(id);
       }
       if (res === 'ok') {
         markedCount++;
-        updateLabel(`Odczytuję (${markedCount}/${unreadIds.length})… Stop`);
+        updateLabel(`Odczytuję (${markedCount}/${totalTarget})… Stop`);
       }
     }
 
     return { supported: true, count: markedCount };
   }
 
-  function findInboxListScrollContainer() {
+  function findInboxSidebarAndScrollBox() {
+    const anchor = findInboxHeadingAnchor();
     const main = document.querySelector('main') || document.body;
-    if (!main) return null;
-    const links = Array.from(main.querySelectorAll('a[href*="/inbox/"]')).filter(isElementVisible);
-    if (links.length === 0) return null;
+    if (!main) return { sidebar: null, scrollBox: null };
 
-    let cur = links[0].parentElement;
-    for (let i = 0; i < 8 && cur && cur !== document.body; i++) {
-      const st = window.getComputedStyle(cur);
-      if (
-        (st.overflowY === 'auto' || st.overflowY === 'scroll') &&
-        cur.scrollHeight > cur.clientHeight + 20
-      ) {
-        return cur;
+    // Walk up from the "Wiadomości" header to find the left sidebar column (width ~220–520px, height >= 260px)
+    let sidebar = null;
+    if (anchor && anchor.host) {
+      let cur = anchor.host;
+      for (let i = 0; i < 6 && cur && cur !== document.body; i++) {
+        const r = cur.getBoundingClientRect();
+        if (r.height >= 260 && r.width >= 200 && r.width <= Math.max(540, window.innerWidth * 0.55)) {
+          sidebar = cur;
+        }
+        if (r.width > window.innerWidth * 0.6) {
+          break;
+        }
+        cur = cur.parentElement;
       }
-      cur = cur.parentElement;
     }
-    return links[0].closest('ul, nav, aside, section') || links[0].parentElement;
+
+    const searchRoot = sidebar || main;
+
+    // Find the scrollable conversation list container inside the left sidebar
+    let scrollBox = null;
+    const scrollCandidates = [];
+    searchRoot.querySelectorAll('div, ul, section, aside').forEach((el) => {
+      if (!isElementVisible(el) || el.closest(`[${INBOX_UI_ATTR}="1"]`)) return;
+      const r = el.getBoundingClientRect();
+      if (r.width < 180 || r.width > Math.max(540, window.innerWidth * 0.55) || r.height < 180) {
+        return;
+      }
+      const st = window.getComputedStyle(el);
+      const isScrollable =
+        (st.overflowY === 'auto' || st.overflowY === 'scroll') &&
+        el.scrollHeight > el.clientHeight + 10;
+      const hasImages = el.querySelectorAll('img').length >= 2;
+      if (isScrollable && hasImages) {
+        scrollCandidates.push({ el, score: r.height + el.querySelectorAll('img').length * 10 });
+      }
+    });
+
+    if (scrollCandidates.length > 0) {
+      scrollCandidates.sort((a, b) => b.score - a.score);
+      scrollBox = scrollCandidates[0].el;
+    } else if (sidebar) {
+      scrollBox = sidebar.querySelector('ul') || sidebar;
+    }
+
+    return { sidebar: sidebar || scrollBox, scrollBox };
+  }
+
+  function collectInboxConversationRows(root) {
+    if (!root) return [];
+
+    // 1. Direct inbox links (if Vinted renders <a> tags)
+    const linkRows = Array.from(root.querySelectorAll('a[href*="/inbox/"]')).filter(isElementVisible);
+    if (linkRows.length >= 2) {
+      return linkRows.map((a) => ({
+        row: a.closest('li, [role="listitem"]') || a,
+        clickTarget: a
+      }));
+    }
+
+    // 2. List items or clickable cell rows inside the left conversation list (modern React Vinted!)
+    const selectors = [
+      'li',
+      '[role="listitem"]',
+      '[data-testid*="inbox" i]',
+      '[data-testid*="conversation" i]',
+      '[class*="inbox-list" i] > div',
+      '[class*="Cell__cell" i]'
+    ];
+
+    for (const sel of selectors) {
+      const matched = Array.from(root.querySelectorAll(sel)).filter((el) => {
+        if (!isElementVisible(el) || el.closest(`[${INBOX_UI_ATTR}="1"]`)) return false;
+        const r = el.getBoundingClientRect();
+        if (r.height < 44 || r.height > 150 || r.width < 160) return false;
+        if (!el.querySelector('img')) return false;
+        return cleanText(el.textContent || '').length >= 4;
+      });
+      // Deduplicate nested matches (keep outermost row under 150px height)
+      const unique = matched.filter((el) => !matched.some((other) => other !== el && other.contains(el)));
+      if (unique.length >= 2) {
+        return unique.map((row) => ({
+          row,
+          clickTarget:
+            row.querySelector('a, button, [role="button"], [tabindex="0"]') || row
+        }));
+      }
+    }
+
+    // 3. Generic fallback: find the parent with repeated image+text child rows
+    const imgs = Array.from(root.querySelectorAll('img')).filter((img) => {
+      if (!isElementVisible(img)) return false;
+      const r = img.getBoundingClientRect();
+      return r.width >= 24 && r.width <= 80 && r.height >= 24 && r.height <= 90;
+    });
+    const rows = [];
+    const seen = new Set();
+    for (const img of imgs) {
+      let cur = img.parentElement;
+      for (let i = 0; i < 6 && cur && cur !== root; i++) {
+        const r = cur.getBoundingClientRect();
+        if (r.height >= 48 && r.height <= 145 && r.width >= 160) {
+          const parent = cur.parentElement;
+          if (parent && parent.children.length >= 2) {
+            if (!seen.has(cur)) {
+              seen.add(cur);
+              rows.push({
+                row: cur,
+                clickTarget: cur.querySelector('a, button, [role="button"], [tabindex="0"]') || cur
+              });
+            }
+            break;
+          }
+        }
+        cur = cur.parentElement;
+      }
+    }
+    return rows;
+  }
+
+  function hasTealUnreadTint(el) {
+    if (!el) return false;
+    const bg = window.getComputedStyle(el).backgroundColor || '';
+    const m = bg.match(/rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)(?:\s*,\s*([\d.]+))?\s*\)/i);
+    if (!m) return false;
+    const r = Number(m[1]);
+    const g = Number(m[2]);
+    const b = Number(m[3]);
+    const a = m[4] !== undefined ? Number(m[4]) : 1;
+    // Vinted highlights unread inbox rows with a subtle teal tint (green & blue > red, e.g. #edf5f5 / #e6f4f5)
+    return a > 0.05 && g - r >= 3 && b - r >= 3;
   }
 
   function isInboxRowLikelyUnread(rowEl) {
     if (!rowEl) return false;
     const cls = (rowEl.className && typeof rowEl.className === 'string' ? rowEl.className : '').toLowerCase();
-    if (cls.includes('unread')) return true;
+    if (cls.includes('unread') || cls.includes('highlighted')) return true;
 
     const aria = (rowEl.getAttribute('aria-label') || '').toLowerCase();
     if (/nieprzeczytan|nieodczytan|unread/.test(aria)) return true;
 
     if (
       rowEl.querySelector(
-        '[class*="unread" i], [data-testid*="unread" i], [class*="dot" i], [class*="indicator" i], [class*="badge" i]'
+        '[class*="unread" i], [class*="highlighted" i], [data-testid*="unread" i], [class*="notification-dot" i]'
       )
     ) {
       return true;
     }
 
-    // Check for small colored unread indicator dot (e.g., teal/red circle <= 14px)
+    // Check teal-tinted unread background on the row itself OR its immediate inner wrapper/cell
+    if (hasTealUnreadTint(rowEl)) return true;
+    const innerBoxes = rowEl.querySelectorAll(':scope > div, :scope > a, :scope > button, [class*="Cell" i]');
+    for (const box of innerBoxes) {
+      if (hasTealUnreadTint(box)) return true;
+    }
+
+    // Check for small colored unread dot (<= 14px)
     const smallEls = rowEl.querySelectorAll('span, div');
     for (const el of smallEls) {
       if (el.children.length > 0 || (el.textContent || '').trim().length > 0) continue;
       const r = el.getBoundingClientRect();
       if (r.width >= 5 && r.width <= 14 && r.height >= 5 && r.height <= 14) {
-        const st = window.getComputedStyle(el);
-        const bg = st.backgroundColor || '';
-        if (bg && bg !== 'rgba(0, 0, 0, 0)' && bg !== 'transparent') {
-          return true;
-        }
+        if (hasTealUnreadTint(el)) return true;
       }
     }
 
-    // Check Vinted's teal-tinted unread conversation row background
-    const rowBg = window.getComputedStyle(rowEl).backgroundColor || '';
-    const rgbMatch = rowBg.match(/rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)(?:\s*,\s*([\d.]+))?\s*\)/i);
-    if (rgbMatch) {
-      const r = Number(rgbMatch[1]);
-      const g = Number(rgbMatch[2]);
-      const b = Number(rgbMatch[3]);
-      const a = rgbMatch[4] !== undefined ? Number(rgbMatch[4]) : 1;
-      if (a > 0.05 && b - r >= 6 && g - r >= 4) {
-        return true;
-      }
-    }
+    return false;
+  }
 
-    // Check bold text elements inside the conversation snippet (unread rows use bold title/preview)
-    const textEls = rowEl.querySelectorAll('p, span, div, h3, h4');
-    let boldCount = 0;
-    for (const el of textEls) {
-      if (el.children.length > 0) continue;
-      const txt = (el.textContent || '').trim();
-      if (txt.length < 3) continue;
-      const fw = parseInt(window.getComputedStyle(el).fontWeight, 10) || 400;
-      if (fw >= 600) {
-        boldCount++;
-      }
+  function getInboxRowKey(rowEl) {
+    const a = rowEl.matches('a[href*="/inbox/"]') ? rowEl : rowEl.querySelector('a[href*="/inbox/"]');
+    if (a) {
+      const m = (a.getAttribute('href') || '').match(/\/inbox\/(\d+)/);
+      if (m) return `id:${m[1]}`;
     }
-    return boldCount >= 2;
+    const text = cleanText(rowEl.textContent || '').slice(0, 80).toLowerCase();
+    return text ? `txt:${text}` : '';
   }
 
   async function runUiMarkAllRead(updateLabel) {
-    const main = document.querySelector('main') || document.body;
-    if (!main) return 0;
+    const { sidebar, scrollBox } = findInboxSidebarAndScrollBox();
+    const root = scrollBox || sidebar || document.querySelector('main') || document.body;
+    if (!root) return 0;
 
-    const visitedIds = new Set();
+    const visitedKeys = new Set();
     let clickedCount = 0;
     let stagnantScrolls = 0;
 
-    const scrollBox = findInboxListScrollContainer();
-
-    for (let round = 0; round < 60 && !inboxReadAllAbort; round++) {
+    for (let round = 0; round < 120 && !inboxReadAllAbort; round++) {
       const badgeCount = getHeaderInboxUnreadBadgeCount();
       if (badgeCount === 0 && clickedCount > 0) {
         break;
       }
 
-      const links = Array.from(main.querySelectorAll('a[href*="/inbox/"]')).filter((a) => {
-        if (!isElementVisible(a)) return false;
-        const m = (a.getAttribute('href') || '').match(/\/inbox\/(\d+)/);
-        return Boolean(m && !visitedIds.has(m[1]));
+      const allEntries = collectInboxConversationRows(root);
+      const unvisitedEntries = allEntries.filter(({ row }) => {
+        if (row.dataset.vhInboxVisited === '1') return false;
+        const key = getInboxRowKey(row);
+        return !key || !visitedKeys.has(key);
       });
 
-      const unreadLinks = links.filter((a) => {
-        const row = a.closest('li, [role="listitem"]') || a;
-        return isInboxRowLikelyUnread(row);
-      });
+      const unreadEntries = unvisitedEntries.filter(({ row }) => isInboxRowLikelyUnread(row));
 
-      const batch = unreadLinks.length > 0 ? unreadLinks : (badgeCount && badgeCount > 0 ? links.slice(0, 12) : []);
-
-      if (batch.length === 0) {
+      if (unreadEntries.length === 0) {
         if (!scrollBox) break;
         const prevTop = scrollBox.scrollTop;
-        scrollBox.scrollTop = prevTop + Math.max(scrollBox.clientHeight * 0.85, 320);
-        await sleepMs(650);
-        if (Math.abs(scrollBox.scrollTop - prevTop) < 5) {
+        const prevHeight = scrollBox.scrollHeight;
+        scrollBox.scrollTop = prevTop + Math.max(scrollBox.clientHeight * 0.85, 340);
+        updateLabel(
+          clickedCount > 0 ? `Szukam dalej (${clickedCount})… Stop` : 'Szukam nieodczytanych… Stop'
+        );
+        await sleepMs(700);
+        const moved = Math.abs(scrollBox.scrollTop - prevTop) > 4 || scrollBox.scrollHeight > prevHeight + 10;
+        if (!moved) {
           stagnantScrolls++;
-          if (stagnantScrolls >= 2) break;
+          if (stagnantScrolls >= 3) break;
         } else {
           stagnantScrolls = 0;
         }
@@ -4018,21 +4133,25 @@
       }
 
       stagnantScrolls = 0;
-      for (const link of batch) {
+      for (const { row, clickTarget } of unreadEntries) {
         if (inboxReadAllAbort) break;
-        const m = (link.getAttribute('href') || '').match(/\/inbox\/(\d+)/);
-        if (!m) continue;
-        visitedIds.add(m[1]);
+
+        // Re-check right before clicking in case row already cleared
+        if (!isInboxRowLikelyUnread(row)) continue;
+
+        row.dataset.vhInboxVisited = '1';
+        const key = getInboxRowKey(row);
+        if (key) visitedKeys.add(key);
 
         try {
-          link.scrollIntoView({ behavior: 'instant', block: 'nearest' });
+          clickTarget.scrollIntoView({ behavior: 'instant', block: 'nearest' });
         } catch {
           // Ignore
         }
-        link.click();
+        triggerRealClick(clickTarget);
         clickedCount++;
         updateLabel(`Odczytuję (${clickedCount})… Stop`);
-        await sleepMs(340);
+        await sleepMs(380);
 
         const nowBadge = getHeaderInboxUnreadBadgeCount();
         if (nowBadge === 0) {
@@ -4041,8 +4160,8 @@
       }
 
       if (scrollBox && !inboxReadAllAbort) {
-        scrollBox.scrollTop += Math.max(scrollBox.clientHeight * 0.75, 280);
-        await sleepMs(500);
+        scrollBox.scrollTop += Math.max(scrollBox.clientHeight * 0.7, 260);
+        await sleepMs(550);
       }
     }
 
