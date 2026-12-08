@@ -7,6 +7,7 @@
   const {
     PRICE_PORTALS,
     DEFAULT_SETTINGS,
+    t,
     normalizeSettings,
     parsePriceText,
     formatPln,
@@ -20,8 +21,12 @@
   let dismissed = false;
   let lastReportedKey = '';
   let lastReportedCount = 0;
+  let lastBannerCtx = null;
+  let lastBannerStats = null;
   let scanTimer = null;
   let broadenChecked = false;
+
+  const tr = (key, vars) => t(settings.uiLanguage, key, vars);
 
   function detectPortalContext() {
     const host = location.hostname.toLowerCase();
@@ -226,6 +231,8 @@
   }
 
   function renderSummaryBanner(ctx, stats) {
+    lastBannerCtx = ctx;
+    lastBannerStats = stats;
     if (dismissed || !stats || !settings.enabled || !settings.showPriceBar) {
       return;
     }
@@ -253,17 +260,17 @@
             <span class="vinted-portal-banner__icon">${iconHtml}</span>
             <span>${ctx.label}</span>
           </span>
-          <span class="vinted-portal-banner__count">${stats.count} ofert</span>
+          <span class="vinted-portal-banner__count">${tr('bannerOffers', { count: stats.count })}</span>
         </div>
-        <button type="button" class="vinted-portal-banner__close" title="Zamknij podsumowanie" aria-label="Zamknij">×</button>
+        <button type="button" class="vinted-portal-banner__close" title="${tr('bannerCloseTitle')}" aria-label="${tr('bannerCloseAria')}">×</button>
       </div>
       <div class="vinted-portal-banner__hero">
-        <span class="vinted-portal-banner__hero-label">Średnia rynkowa</span>
+        <span class="vinted-portal-banner__hero-label">${tr('bannerMarketAvg')}</span>
         <strong class="vinted-portal-banner__avg">~${formatPln(stats.average)}</strong>
       </div>
       <div class="vinted-portal-banner__stats">
-        <span class="vinted-portal-banner__stat">Zakres cen</span>
-        <span class="vinted-portal-banner__stat"><strong>${minStr}–${maxStr} zł</strong></span>
+        <span class="vinted-portal-banner__stat">${tr('bannerPriceRange')}</span>
+        <span class="vinted-portal-banner__stat"><strong>${minStr}-${maxStr} zł</strong></span>
       </div>
     `;
 
@@ -385,6 +392,18 @@
       subtree: true
     });
   }
+
+  chrome.storage.onChanged.addListener((changes, areaName) => {
+    if (areaName !== 'sync') return;
+    const updated = Object.assign({}, settings);
+    for (const [key, change] of Object.entries(changes)) {
+      updated[key] = change.newValue;
+    }
+    settings = normalizeSettings(updated);
+    if (lastBannerCtx && lastBannerStats && !dismissed) {
+      renderSummaryBanner(lastBannerCtx, lastBannerStats);
+    }
+  });
 
   chrome.storage.sync.get(DEFAULT_SETTINGS, (stored) => {
     settings = normalizeSettings(stored);

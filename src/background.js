@@ -4,6 +4,7 @@ const {
   DEFAULT_SETTINGS,
   FALLBACK_PLN_RATES,
   VINTED_URL_PATTERNS,
+  t,
   normalizeSettings,
   normalizeQueryKey,
   buildLensUrl,
@@ -770,13 +771,22 @@ function scheduleAutoClose(reasonWindowId, delayMs = RETURN_CLOSE_DELAY_MS) {
   }, delayMs);
 }
 
-function setupContextMenu() {
+async function setupContextMenu(langOverride) {
+  let lang = langOverride;
+  if (!lang) {
+    try {
+      const stored = await chrome.storage.sync.get(DEFAULT_SETTINGS);
+      lang = normalizeSettings(stored).uiLanguage;
+    } catch {
+      lang = DEFAULT_SETTINGS.uiLanguage;
+    }
+  }
   chrome.contextMenus.removeAll(() => {
     void chrome.runtime.lastError;
     chrome.contextMenus.create(
       {
         id: CONTEXT_MENU_ID,
-        title: 'Szukaj w Google Lens',
+        title: t(lang, 'contextMenuSearchLens'),
         contexts: ['image'],
         documentUrlPatterns: [...VINTED_URL_PATTERNS]
       },
@@ -787,11 +797,17 @@ function setupContextMenu() {
   });
 }
 
+chrome.storage.onChanged.addListener((changes, areaName) => {
+  if (areaName === 'sync' && changes.uiLanguage) {
+    setupContextMenu(changes.uiLanguage.newValue);
+  }
+});
+
 chrome.runtime.onInstalled.addListener(async () => {
   const existing = await chrome.storage.sync.get(null);
   const normalized = normalizeSettings(existing);
   await chrome.storage.sync.set(normalized);
-  setupContextMenu();
+  setupContextMenu(normalized.uiLanguage);
 });
 
 chrome.runtime.onStartup.addListener(() => {

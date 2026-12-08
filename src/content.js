@@ -8,6 +8,8 @@
     PRICE_PORTALS,
     DEFAULT_SETTINGS,
     FALLBACK_PLN_RATES,
+    t,
+    getPortalTitle,
     normalizeSettings,
     normalizeQueryKey,
     isGenericBrandName,
@@ -16,6 +18,8 @@
     parsePriceText,
     formatPln
   } = window.VintedLensShared;
+
+  const tr = (key, vars) => t(settings.uiLanguage, key, vars);
 
   const BTN_ATTR = 'data-vinted-lens-btn';
   const HOST_ATTR = 'data-vinted-lens-host';
@@ -428,8 +432,8 @@
     const inLightbox = isInsidePhotoLightbox(img, host);
     btn.className = `vinted-lens-btn vinted-lens-btn--${context}${inLightbox ? ' vinted-lens-btn--lightbox' : ''}`;
     btn.setAttribute(BTN_ATTR, '1');
-    btn.setAttribute('aria-label', 'Szukaj w Google Lens');
-    btn.title = 'Szukaj w Google Lens (Ctrl+klik: karta w tle, Shift+klik: nowa karta)';
+    btn.setAttribute('aria-label', tr('lensBtnAria'));
+    btn.title = tr('lensBtnTitle');
     btn.innerHTML = `<img class="vinted-lens-btn__logo" src="${LOGO_ICON_URL}" alt="" draggable="false" ${OWN_IMG_ATTR}="1" />`;
 
     const swallow = (e) => {
@@ -863,7 +867,7 @@
       retryBtn.classList.remove('is-hidden');
     }
     if (!getBarSelectedQuery(bar)) {
-      setBarSelectedQuery(bar, '', 'Nie udało się odczytać nazwy');
+      setBarSelectedQuery(bar, '', tr('failedReadName'));
     }
   }
 
@@ -902,12 +906,12 @@
       retryBtn.classList.add('is-hidden');
     }
     if (!getBarSelectedQuery(bar)) {
-      setBarSelectedQuery(bar, '', 'Czytam nazwę…');
+      setBarSelectedQuery(bar, '', tr('readingName'));
     }
     if (statusChip) {
       statusChip.textContent = '';
-      statusChip.title = 'Czytam nazwę…';
-      statusChip.setAttribute('aria-label', 'Czytam nazwę…');
+      statusChip.title = tr('readingName');
+      statusChip.setAttribute('aria-label', tr('readingName'));
       statusChip.classList.remove('is-hidden');
       statusChip.classList.add('is-loading');
     }
@@ -1048,10 +1052,10 @@
         if (totalPricePln <= combinedAvg) {
           verdict = 'good';
           const pctLabel = diffPct < 0 ? `${diffPct}%` : '0%';
-          verdictHtml = `<span class="vinted-price-verdict vinted-price-verdict--good" title="Dobra oferta">${pctLabel}</span>`;
+          verdictHtml = `<span class="vinted-price-verdict vinted-price-verdict--good" title="${tr('summaryGoodOffer')}">${pctLabel}</span>`;
         } else {
           verdict = 'expensive';
-          verdictHtml = `<span class="vinted-price-verdict vinted-price-verdict--expensive" title="Za drogie">+${diffPct}%</span>`;
+          verdictHtml = `<span class="vinted-price-verdict vinted-price-verdict--expensive" title="${tr('summaryExpensive')}">+${diffPct}%</span>`;
         }
       }
 
@@ -1069,20 +1073,18 @@
 
     if (needsEbayLogin) {
       summaryEl.classList.remove('is-placeholder');
-      summaryEl.textContent =
-        'eBay Sold wymaga zalogowania na ebay.com. Kliknij inny portal, aby policzyć średnią.';
+      summaryEl.textContent = tr('summaryEbayLogin');
       return;
     }
 
     if (wasBlocked) {
       summaryEl.classList.remove('is-placeholder');
-      summaryEl.textContent =
-        'Kliknij wybrany portal, aby otworzyć oferty i policzyć średnią w PLN na żywo.';
+      summaryEl.textContent = tr('summaryBlocked');
       return;
     }
 
     summaryEl.classList.add('is-placeholder');
-    summaryEl.textContent = 'Kliknij portal, aby porównać ceny rynkowe w PLN.';
+    summaryEl.textContent = tr('summaryPlaceholder');
   }
 
   function applyPriceBadgesToBar(bar, query, loadingPortalIds = new Set()) {
@@ -1101,30 +1103,31 @@
       }
 
       const stats = localPriceStats.get(getStatsCacheKey(portalId, query));
+      const portalTitle = getPortalTitle(portal, settings.uiLanguage);
       if (stats && stats.status === 'ok' && typeof stats.average === 'number') {
         pill.classList.add('has-price');
         priceSpan.textContent = `~${formatPln(stats.average)}`;
         priceSpan.className = 'vinted-price-pill__price is-visible';
         pill.title =
-          `${portal.title}\n` +
-          `Średnia: ${formatPln(stats.average)} | ` +
-          `Zakres: ${formatPln(stats.min)}–${formatPln(stats.max)} (${stats.count} ofert)\n` +
-          `Kliknij, aby zobaczyć szczegóły`;
+          `${portalTitle}\n` +
+          `${tr('pillAvg')}: ${formatPln(stats.average)} | ` +
+          `${tr('pillRange')}: ${formatPln(stats.min)}-${formatPln(stats.max)} (${tr('pillOffersCount', { count: stats.count })})\n` +
+          `${tr('pillClickDetails')}`;
       } else if (loadingPortalIds.has(portalId)) {
         pill.classList.remove('has-price');
         priceSpan.textContent = '…';
         priceSpan.className = 'vinted-price-pill__price is-loading';
-        pill.title = `${portal.title} (pobieranie średniej ceny...)`;
+        pill.title = `${portalTitle} (${tr('pillLoadingAvg')})`;
       } else if (stats && stats.status === 'login_required') {
         pill.classList.remove('has-price');
-        priceSpan.textContent = 'zaloguj';
+        priceSpan.textContent = tr('pillLoginShort');
         priceSpan.className = 'vinted-price-pill__price is-visible';
-        pill.title = 'eBay wymaga zalogowania w Brave, aby oglądać oferty Sold';
+        pill.title = tr('pillLoginTitle');
       } else {
         pill.classList.remove('has-price');
         priceSpan.textContent = '';
         priceSpan.className = 'vinted-price-pill__price';
-        pill.title = `${portal.title} (kliknij, aby sprawdzić i policzyć średnią)`;
+        pill.title = `${portalTitle} (${tr('pillClickToCheck')})`;
       }
     }
 
@@ -1281,7 +1284,7 @@
       const pill = document.createElement('button');
       pill.type = 'button';
       pill.className = `vinted-price-pill vinted-price-pill--${portal.accent}`;
-      pill.title = `${portal.title} (Ctrl+klik: karta w tle, Shift+klik: nowa karta)`;
+      pill.title = `${getPortalTitle(portal, settings.uiLanguage)} (${tr('pillClickToCheck')})`;
       pill.dataset.portalId = portal.id;
 
       const iconSpan = document.createElement('span');
@@ -1371,16 +1374,16 @@
           <svg class="vinted-price-bar__icon" viewBox="0 0 24 24" width="14" height="14" aria-hidden="true">
             <path fill="currentColor" d="M21 20.25 16.65 15.9a7.5 7.5 0 1 0-1.06 1.06L19.94 21.3a.75.75 0 0 0 1.06-1.05ZM10.5 16.5a6 6 0 1 1 0-12 6 6 0 0 1 0 12Z"/>
           </svg>
-          Sprawdź ceny na innych portalach
+          <span class="vinted-price-bar__title-text">${tr('priceBarTitle')}</span>
         </span>
         <div class="vinted-price-bar__actions">
           <span class="vinted-price-bar__status is-hidden"></span>
-          <button type="button" class="vinted-price-bar__retry is-hidden" title="Spróbuj ponownie odczytać nazwę ze zdjęcia w Google Lens">↻ Spróbuj ponownie</button>
+          <button type="button" class="vinted-price-bar__retry is-hidden" title="${tr('retryTitle')}">${tr('retryLabel')}</button>
         </div>
       </div>
       <div class="vinted-price-bar__input-wrap">
         <button type="button" class="vinted-price-bar__select" aria-haspopup="listbox" aria-expanded="false" disabled>
-          <span class="vinted-price-bar__select-label is-placeholder">Czytam nazwę…</span>
+          <span class="vinted-price-bar__select-label is-placeholder">${tr('readingName')}</span>
           <span class="vinted-price-bar__select-chevron is-hidden" aria-hidden="true">
             <svg viewBox="0 0 20 20" width="14" height="14">
               <path d="M5.5 7.75 10 12.25l4.5-4.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
@@ -1390,7 +1393,7 @@
         <div class="vinted-price-bar__dropdown-menu is-hidden" role="listbox"></div>
       </div>
       <div class="vinted-price-bar__pills"></div>
-      <div class="vinted-price-bar__summary is-placeholder">Kliknij portal, aby porównać ceny rynkowe w PLN.</div>
+      <div class="vinted-price-bar__summary is-placeholder">${tr('summaryPlaceholder')}</div>
     `;
 
     const retryBtn = bar.querySelector('.vinted-price-bar__retry');
@@ -1443,7 +1446,7 @@
           } else if (settings.autoIdentifyWithLens) {
             startAutoLensIdentify(bar);
           } else {
-            setBarSelectedQuery(bar, detectedQuery, 'Brak rozpoznanej nazwy');
+            setBarSelectedQuery(bar, detectedQuery, tr('noDetectedName'));
           }
         }
       );
@@ -1534,17 +1537,17 @@
             <span class="vinted-portal-banner__icon">${iconHtml}</span>
             <span>Vinted</span>
           </span>
-          <span class="vinted-portal-banner__count">${stats.count} ofert</span>
+          <span class="vinted-portal-banner__count">${tr('bannerOffers', { count: stats.count })}</span>
         </div>
-        <button type="button" class="vinted-portal-banner__close" title="Zamknij podsumowanie" aria-label="Zamknij">×</button>
+        <button type="button" class="vinted-portal-banner__close" title="${tr('bannerCloseTitle')}" aria-label="${tr('bannerCloseAria')}">×</button>
       </div>
       <div class="vinted-portal-banner__hero">
-        <span class="vinted-portal-banner__hero-label">Średnia rynkowa</span>
+        <span class="vinted-portal-banner__hero-label">${tr('bannerMarketAvg')}</span>
         <strong class="vinted-portal-banner__avg">~${formatPln(stats.average)}</strong>
       </div>
       <div class="vinted-portal-banner__stats">
-        <span class="vinted-portal-banner__stat">Zakres cen</span>
-        <span class="vinted-portal-banner__stat"><strong>${minStr}–${maxStr} zł</strong></span>
+        <span class="vinted-portal-banner__stat">${tr('bannerPriceRange')}</span>
+        <span class="vinted-portal-banner__stat"><strong>${minStr}-${maxStr} zł</strong></span>
       </div>
     `;
 
@@ -2198,8 +2201,8 @@
 
     btn.dataset.busy = '1';
     const labelEl = btn.querySelector('.vinted-relist-btn__label');
-    const originalText = labelEl ? labelEl.textContent : 'Wystaw ponownie';
-    if (labelEl) labelEl.textContent = 'Pobieram…';
+    const originalText = labelEl ? labelEl.textContent : tr('relistLabel');
+    if (labelEl) labelEl.textContent = tr('relistLoading');
     btn.classList.add('is-loading');
 
     try {
@@ -2230,8 +2233,8 @@
     btn.className = `vinted-relist-btn vinted-relist-btn--${variant}`;
     btn.setAttribute(RELIST_UI_ATTR, '1');
     btn.dataset.relistItemId = String(itemId);
-    btn.title = 'Otwiera formularz „Sprzedaj” z automatycznie uzupełnionymi zdjęciami, tytułem, opisem i ceną';
-    btn.innerHTML = `<span class="vinted-relist-btn__icon">${RELIST_ICON_SVG}</span><span class="vinted-relist-btn__label">Wystaw ponownie</span>`;
+    btn.title = tr('relistBtnTitle');
+    btn.innerHTML = `<span class="vinted-relist-btn__icon">${RELIST_ICON_SVG}</span><span class="vinted-relist-btn__label">${tr('relistLabel')}</span>`;
 
     const swallow = (e) => {
       e.stopPropagation();
@@ -2482,45 +2485,45 @@
     panel.classList.toggle('is-dark', Boolean(settings.vintedDarkMode));
 
     const paramRows = [];
-    if (draft.category) paramRows.push(['Kategoria', draft.category]);
-    if (draft.brand) paramRows.push(['Marka', draft.brand]);
-    if (draft.size) paramRows.push(['Rozmiar', draft.size]);
-    if (draft.condition) paramRows.push(['Stan', draft.condition]);
+    if (draft.category) paramRows.push([tr('relistParamCategory'), draft.category]);
+    if (draft.brand) paramRows.push([tr('relistParamBrand'), draft.brand]);
+    if (draft.size) paramRows.push([tr('relistParamSize'), draft.size]);
+    if (draft.condition) paramRows.push([tr('relistParamCondition'), draft.condition]);
     if (Array.isArray(draft.colors) && draft.colors.length > 0) {
-      paramRows.push(['Kolor', draft.colors.join(', ')]);
+      paramRows.push([tr('relistParamColor'), draft.colors.join(', ')]);
     }
     if (Array.isArray(draft.materials) && draft.materials.length > 0) {
-      paramRows.push(['Tworzywo', draft.materials.join(', ')]);
+      paramRows.push([tr('relistParamMaterial'), draft.materials.join(', ')]);
     }
 
     const totalPhotos = Array.isArray(draft.photoUrls) ? draft.photoUrls.length : 0;
     const photoStatusLabel =
       totalPhotos === 0
-        ? 'Brak zdjęć'
+        ? tr('relistNoPhotos')
         : statusState.photosUploaded > 0
-          ? `Zdjęcia (${statusState.photosUploaded}/${totalPhotos})`
-          : `Ładuję zdjęcia (0/${totalPhotos})…`;
+          ? tr('relistPhotosCount', { uploaded: statusState.photosUploaded, total: totalPhotos })
+          : tr('relistPhotosLoading', { total: totalPhotos });
 
     const checkItems = [
       { ok: statusState.photosUploaded > 0, label: photoStatusLabel },
-      { ok: statusState.titleFilled, label: 'Tytuł' },
-      { ok: statusState.descFilled, label: 'Opis' },
-      { ok: statusState.priceFilled, label: draft.price ? `Cena (${draft.price})` : 'Cena' }
+      { ok: statusState.titleFilled, label: tr('relistCheckTitle') },
+      { ok: statusState.descFilled, label: tr('relistCheckDesc') },
+      { ok: statusState.priceFilled, label: draft.price ? `${tr('relistCheckPrice')} (${draft.price})` : tr('relistCheckPrice') }
     ];
     if (draft.category || (draft.categoryPath && draft.categoryPath.length > 0)) {
-      checkItems.push({ ok: Boolean(statusState.categoryFilled), label: 'Kategoria' });
+      checkItems.push({ ok: Boolean(statusState.categoryFilled), label: tr('relistParamCategory') });
     }
     if (draft.brand) {
-      checkItems.push({ ok: Boolean(statusState.brandFilled), label: 'Marka' });
+      checkItems.push({ ok: Boolean(statusState.brandFilled), label: tr('relistParamBrand') });
     }
     if (draft.size) {
-      checkItems.push({ ok: Boolean(statusState.sizeFilled), label: 'Rozmiar' });
+      checkItems.push({ ok: Boolean(statusState.sizeFilled), label: tr('relistParamSize') });
     }
     if (draft.condition) {
-      checkItems.push({ ok: Boolean(statusState.conditionFilled), label: 'Stan' });
+      checkItems.push({ ok: Boolean(statusState.conditionFilled), label: tr('relistParamCondition') });
     }
     if (Array.isArray(draft.colors) && draft.colors.length > 0) {
-      checkItems.push({ ok: Boolean(statusState.colorFilled), label: 'Kolor' });
+      checkItems.push({ ok: Boolean(statusState.colorFilled), label: tr('relistParamColor') });
     }
 
     const checksHtml = checkItems
@@ -2533,7 +2536,7 @@
     const paramsHtml =
       paramRows.length > 0
         ? `<div class="vinted-relist-panel__params">
-            <div class="vinted-relist-panel__params-title">Uzupełnij na formularzu (parametry oryginału):</div>
+            <div class="vinted-relist-panel__params-title">${tr('relistPanelParamsTitle')}</div>
             ${paramRows
               .map(
                 ([k, v]) =>
@@ -2546,17 +2549,17 @@
     panel.innerHTML = `
       <div class="vinted-relist-panel__header">
         <div class="vinted-relist-panel__brand">
-          <span class="vinted-relist-panel__badge">${RELIST_ICON_SVG}<span>Wystaw ponownie</span></span>
+          <span class="vinted-relist-panel__badge">${RELIST_ICON_SVG}<span>${tr('relistLabel')}</span></span>
         </div>
-        <button type="button" class="vinted-portal-banner__close" data-relist-close="1" title="Zamknij" aria-label="Zamknij">×</button>
+        <button type="button" class="vinted-portal-banner__close" data-relist-close="1" title="${tr('bannerCloseAria')}" aria-label="${tr('bannerCloseAria')}">×</button>
       </div>
       <div class="vinted-relist-panel__checks">${checksHtml}</div>
       ${paramsHtml}
       <div class="vinted-relist-panel__footer">
-        <button type="button" class="vinted-relist-panel__btn" data-relist-refill="1">↻ Wypełnij ponownie</button>
-        <a class="vinted-relist-panel__link" href="${escapeHtml(draft.sourceUrl)}" target="_blank" rel="noopener">Oryginał ↗</a>
+        <button type="button" class="vinted-relist-panel__btn" data-relist-refill="1">${tr('relistRefillBtn')}</button>
+        <a class="vinted-relist-panel__link" href="${escapeHtml(draft.sourceUrl)}" target="_blank" rel="noopener">${tr('relistOriginalLink')}</a>
       </div>
-      <div class="vinted-relist-panel__hint">Po kliknięciu „Dodaj” pojawi się przycisk do usunięcia starego ogłoszenia.</div>
+      <div class="vinted-relist-panel__hint">${tr('relistPanelHint')}</div>
     `;
 
     const closeBtn = panel.querySelector('[data-relist-close="1"]');
@@ -3496,18 +3499,18 @@
         <div class="vinted-portal-banner__brand">
           <span class="vinted-portal-banner__pill vinted-portal-banner__pill--vinted">
             <span class="vinted-portal-banner__icon">${RELIST_ICON_SVG}</span>
-            <span>Wystawiono ponownie</span>
+            <span>${tr('relistPublishedBadge')}</span>
           </span>
         </div>
-        <button type="button" class="vinted-portal-banner__close" data-relist-del-close="1" title="Zamknij" aria-label="Zamknij">×</button>
+        <button type="button" class="vinted-portal-banner__close" data-relist-del-close="1" title="${tr('bannerCloseAria')}" aria-label="${tr('bannerCloseAria')}">×</button>
       </div>
       <div class="vinted-relist-delete__text">
-        Nowe ogłoszenie jest już dodane. Czy chcesz usunąć stare ogłoszenie, żeby uniknąć duplikatu?
+        ${tr('relistDeletePrompt')}
       </div>
       ${draft.title ? `<div class="vinted-relist-delete__item">${escapeHtml(draft.title)}</div>` : ''}
       <div class="vinted-relist-delete__actions">
-        <button type="button" class="vinted-relist-delete__btn vinted-relist-delete__btn--danger" data-relist-del-confirm="1">Usuń stare ogłoszenie</button>
-        <button type="button" class="vinted-relist-delete__btn" data-relist-del-keep="1">Zostaw oba</button>
+        <button type="button" class="vinted-relist-delete__btn vinted-relist-delete__btn--danger" data-relist-del-confirm="1">${tr('relistDeleteConfirmBtn')}</button>
+        <button type="button" class="vinted-relist-delete__btn" data-relist-del-keep="1">${tr('relistDeleteKeepBtn')}</button>
       </div>
     `;
 
@@ -4602,6 +4605,42 @@
     }
   });
 
+  function refreshUiLanguageInDom() {
+    document.querySelectorAll(`[${BTN_ATTR}="1"]`).forEach((btn) => {
+      btn.setAttribute('aria-label', tr('lensBtnAria'));
+      btn.title = tr('lensBtnTitle');
+    });
+
+    document.querySelectorAll('.vinted-relist-btn').forEach((btn) => {
+      btn.title = tr('relistBtnTitle');
+      const labelEl = btn.querySelector('.vinted-relist-btn__label');
+      if (labelEl && btn.dataset.busy !== '1') {
+        labelEl.textContent = tr('relistLabel');
+      }
+    });
+
+    const bar = document.querySelector(`[${PRICE_BAR_ATTR}="1"]`);
+    if (bar) {
+      const titleText = bar.querySelector('.vinted-price-bar__title-text');
+      if (titleText) titleText.textContent = tr('priceBarTitle');
+      const retryBtn = bar.querySelector('.vinted-price-bar__retry');
+      if (retryBtn) {
+        retryBtn.title = tr('retryTitle');
+        retryBtn.textContent = tr('retryLabel');
+      }
+      const query = getBarSelectedQuery(bar);
+      applyPriceBadgesToBar(bar, query);
+    }
+
+    if (relistPendingDeleteDraft && document.getElementById(RELIST_DELETE_BANNER_ID)) {
+      renderPostPublishDeleteBanner(relistPendingDeleteDraft);
+    }
+
+    if (isVintedCompCatalogPage()) {
+      lastCatalogReportKey = '';
+    }
+  }
+
   chrome.storage.onChanged.addListener((changes, areaName) => {
     if (areaName !== 'sync') {
       return;
@@ -4617,6 +4656,9 @@
       removeAllButtons();
     } else {
       cleanupButtonsBySettings();
+      if (changes.uiLanguage) {
+        refreshUiLanguageInDom();
+      }
       scheduleScan();
     }
   });

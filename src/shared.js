@@ -75,8 +75,323 @@
     }, {})
   );
 
+  function getDefaultUiLanguage() {
+    try {
+      const navLang = (typeof navigator !== 'undefined' && navigator.language) || '';
+      return /^pl\b/i.test(navLang) ? 'pl' : 'en';
+    } catch {
+      return 'pl';
+    }
+  }
+
+  const I18N = Object.freeze({
+    pl: Object.freeze({
+      // Context menu
+      contextMenuSearchLens: 'Szukaj w Google Lens',
+
+      // Portal titles
+      portal_vinted: 'Sprawdź podobne oferty i ceny na Vinted',
+      portal_ebaySold: 'Sprawdź sprzedane oferty na eBay (realne ceny)',
+      portal_ebay: 'Sprawdź aktywne oferty na eBay',
+      portal_grailed: 'Sprawdź oferty na Grailed',
+      portal_depop: 'Sprawdź oferty na Depop',
+      portal_vestiaire: 'Sprawdź oferty na Vestiaire Collective',
+
+      // Popup UI
+      popupSubtitle: 'Lens + porównywarka cen',
+      masterToggleTitle: 'Włącz lub wyłącz wtyczkę na Vinted',
+      langSwitchTitle: 'Zmień język interfejsu (Polski / English)',
+      darkModeLabel: 'Dark Mode na Vinted',
+      darkModeHint: 'Ciemny motyw (oryginalne kolory zdjęć)',
+      catPriceTitle: 'Porównywarka cen',
+      showPriceBarLabel: 'Pasek z portalami cenowymi',
+      showPriceBarHint: 'Vinted, eBay Sold, eBay, Grailed, Depop, Vestiaire',
+      autoIdentifyLabel: 'Auto-rozpoznawanie nazwy z Lens',
+      autoIdentifyHint: 'Po wejściu w ofertę od razu czyta nazwę ze zdjęcia',
+      autoFetchLabel: 'Automatyczne średnie ceny (PLN)',
+      autoFetchHint: 'Pobiera średnią w PLN z eBay / eBay Sold w tle',
+      portalNoteHtml:
+        '<strong>Wskazówka:</strong> Najlepiej działają <strong>Vinted</strong>, <strong>eBay</strong> oraz <strong>eBay Sold</strong>. Dają najwięcej trafień i automatycznie liczą średnie ceny w PLN.',
+      badgeOn: 'Wł.',
+      badgeOff: 'Wył.',
+      catWindowsTitle: 'Otwieranie okien i kart',
+      badgeModePopup: 'Popup',
+      badgeModeTab: 'Karta',
+      badgeModeBg: 'W tle',
+      modePopupLabel: 'Okno popup obok Vinted',
+      modePopupHint: 'Mniejsze okno z boku, więc nie tracisz ogłoszenia',
+      modeTabActiveLabel: 'Nowa aktywna karta',
+      modeTabActiveHint: 'Od razu przełącza na wyniki',
+      modeTabBgLabel: 'Nowa karta w tle',
+      modeTabBgHint: 'Otwiera w tle, gdy przeglądasz dalej Vinted',
+      popupWidthLabel: 'Szerokość okna popup',
+      popupWidthCompact: 'Kompaktowe (460 px)',
+      popupWidthMedium: 'Średnie (560 px)',
+      popupWidthWide: 'Szerokie (700 px)',
+      reusePopupLabel: 'Używaj tego samego okna',
+      reusePopupHint: 'Kolejne kliknięcia odświeżają już otwarte okno',
+      autoCloseLabel: 'Zamykaj po powrocie na Vinted',
+      autoCloseHint: 'Zamyka okno lub kartę po powrocie na Vinted',
+      catLensTitle: 'Google Lens i zdjęcia',
+      lensLangLabel: 'Język wyników Lens',
+      lensLangEn: 'Angielski (EN / US)',
+      lensLangPl: 'Polski (PL)',
+      lensLangAuto: 'Domyślny przeglądarki',
+      showOnFeedLabel: 'Lista ogłoszeń i wyszukiwanie',
+      showOnFeedHint: 'Ikona na miniaturach w katalogu',
+      showOnGalleryLabel: 'Galeria przedmiotu',
+      showOnGalleryHint: 'Ikona na każdym zdjęciu na stronie oferty',
+      buttonVisibilityLabel: 'Widoczność ikony',
+      visSubtle: 'Zawsze widoczna',
+      visHover: 'Tylko po najechaniu',
+      catRelistTitle: 'Sprzedaż i szafa',
+      relistToggleLabel: 'Przycisk „Wystaw ponownie”',
+      relistToggleHint: 'W mojej szafie i na stronie własnych ogłoszeń (kopiuje zdjęcia, tytuł, opis i cenę)',
+      catInboxTitle: 'Wiadomości',
+      badgeInboxDefault: 'Skrzynka',
+      badgeInboxRunning: 'Działa...',
+      badgeInboxOnInbox: 'Na /inbox',
+      inboxNoticeHtml:
+        '<strong>Uwaga:</strong> Aby ta funkcja zadziałała, musisz mieć otwartą stronę swoich wiadomości na Vinted (<code>/inbox</code>). Na innej stronie przycisk nie będzie działać. Jeśli jakaś wiadomość nie zostanie odczytana automatycznie, trzeba ją otworzyć ręcznie.',
+      inboxBtnStart: 'Odczytaj wszystkie',
+      inboxBtnStop: 'Zatrzymaj',
+      inboxBtnStopping: 'Zatrzymywanie...',
+      inboxBtnStopped: 'Zatrzymano',
+      inboxBtnDone: 'Gotowe',
+      inboxStatRead: 'Odczytano',
+      inboxStatRemaining: 'Pozostało',
+      inboxStatTime: 'Czas',
+      inboxStateChecking: 'Sprawdzanie aktywnej karty...',
+      inboxStateScrolling: 'Przewijanie listy wiadomości...',
+      inboxStateReading: 'Trwa odczytywanie wiadomości...',
+      inboxStateNotInbox: 'Nie jesteś teraz na stronie swoich wiadomości na Vinted.',
+      inboxStateDisabled: 'Włącz wtyczkę u góry popupu, aby użyć tej funkcji.',
+      inboxStateAborted: 'Zatrzymano odczytywanie wiadomości.',
+      inboxStateAllCleared: 'Wszystkie wiadomości zostały odczytane.',
+      inboxStateFinished: 'Zakończono sprawdzanie skrzynki.',
+      inboxStateNoUnread: 'Brak nieodczytanych wiadomości.',
+      inboxStateReady: 'Wykryto stronę wiadomości Vinted. Możesz uruchomić odczytywanie.',
+      statusSaved: 'Zapisano ustawienia',
+
+      // Content script: Lens & Price bar
+      lensBtnAria: 'Szukaj w Google Lens',
+      lensBtnTitle: 'Szukaj w Google Lens (Ctrl+klik: karta w tle, Shift+klik: nowa karta)',
+      priceBarTitle: 'Sprawdź ceny na innych portalach',
+      retryTitle: 'Spróbuj ponownie odczytać nazwę ze zdjęcia w Google Lens',
+      retryLabel: '↻ Spróbuj ponownie',
+      readingName: 'Czytam nazwę…',
+      noDetectedName: 'Brak rozpoznanej nazwy',
+      failedReadName: 'Nie udało się odczytać nazwy',
+      summaryGoodOffer: 'Dobra oferta',
+      summaryExpensive: 'Za drogie',
+      summaryEbayLogin: 'eBay Sold wymaga zalogowania na ebay.com. Kliknij inny portal, aby policzyć średnią.',
+      summaryBlocked: 'Kliknij wybrany portal, aby otworzyć oferty i policzyć średnią w PLN na żywo.',
+      summaryPlaceholder: 'Kliknij portal, aby porównać ceny rynkowe w PLN.',
+      pillAvg: 'Średnia',
+      pillRange: 'Zakres',
+      pillOffersCount: '{count} ofert',
+      pillClickDetails: 'Kliknij, aby zobaczyć szczegóły',
+      pillLoadingAvg: 'pobieranie średniej ceny...',
+      pillLoginShort: 'zaloguj',
+      pillLoginTitle: 'eBay wymaga zalogowania w przeglądarce, aby oglądać oferty Sold',
+      pillClickToCheck: 'kliknij, aby sprawdzić i policzyć średnią',
+
+      // Floating portal summary banner
+      bannerOffers: '{count} ofert',
+      bannerCloseTitle: 'Zamknij podsumowanie',
+      bannerCloseAria: 'Zamknij',
+      bannerMarketAvg: 'Średnia rynkowa',
+      bannerPriceRange: 'Zakres cen',
+
+      // Relist UI
+      relistLabel: 'Wystaw ponownie',
+      relistLoading: 'Pobieram…',
+      relistBtnTitle: 'Otwiera formularz „Sprzedaj” z automatycznie uzupełnionymi zdjęciami, tytułem, opisem i ceną',
+      relistPanelParamsTitle: 'Uzupełnij na formularzu (parametry oryginału):',
+      relistParamCategory: 'Kategoria',
+      relistParamBrand: 'Marka',
+      relistParamSize: 'Rozmiar',
+      relistParamCondition: 'Stan',
+      relistParamColor: 'Kolor',
+      relistParamMaterial: 'Tworzywo',
+      relistNoPhotos: 'Brak zdjęć',
+      relistPhotosCount: 'Zdjęcia ({uploaded}/{total})',
+      relistPhotosLoading: 'Ładuję zdjęcia (0/{total})…',
+      relistCheckTitle: 'Tytuł',
+      relistCheckDesc: 'Opis',
+      relistCheckPrice: 'Cena',
+      relistRefillBtn: '↻ Wypełnij ponownie',
+      relistOriginalLink: 'Oryginał ↗',
+      relistPanelHint: 'Po kliknięciu „Dodaj” pojawi się przycisk do usunięcia starego ogłoszenia.',
+      relistPublishedBadge: 'Wystawiono ponownie',
+      relistDeletePrompt: 'Nowe ogłoszenie jest już dodane. Czy chcesz usunąć stare ogłoszenie, żeby uniknąć duplikatu?',
+      relistDeleteConfirmBtn: 'Usuń stare ogłoszenie',
+      relistDeleteKeepBtn: 'Zostaw oba'
+    }),
+    en: Object.freeze({
+      // Context menu
+      contextMenuSearchLens: 'Search with Google Lens',
+
+      // Portal titles
+      portal_vinted: 'Check similar listings and prices on Vinted',
+      portal_ebaySold: 'Check sold listings on eBay (real sold prices)',
+      portal_ebay: 'Check active listings on eBay',
+      portal_grailed: 'Check listings on Grailed',
+      portal_depop: 'Check listings on Depop',
+      portal_vestiaire: 'Check listings on Vestiaire Collective',
+
+      // Popup UI
+      popupSubtitle: 'Lens + price comparison',
+      masterToggleTitle: 'Enable or disable the extension on Vinted',
+      langSwitchTitle: 'Switch interface language (Polski / English)',
+      darkModeLabel: 'Dark Mode on Vinted',
+      darkModeHint: 'Dark theme (preserves original photo colors)',
+      catPriceTitle: 'Price comparison',
+      showPriceBarLabel: 'Price comparison bar',
+      showPriceBarHint: 'Vinted, eBay Sold, eBay, Grailed, Depop, Vestiaire',
+      autoIdentifyLabel: 'Auto-identify title with Lens',
+      autoIdentifyHint: 'Reads the item name from the photo when opening a listing',
+      autoFetchLabel: 'Automatic average prices (PLN)',
+      autoFetchHint: 'Fetches PLN averages from eBay / eBay Sold in the background',
+      portalNoteHtml:
+        '<strong>Tip:</strong> <strong>Vinted</strong>, <strong>eBay</strong>, and <strong>eBay Sold</strong> give the best results with the most matches and automatic PLN averages.',
+      badgeOn: 'On',
+      badgeOff: 'Off',
+      catWindowsTitle: 'Windows & tabs',
+      badgeModePopup: 'Popup',
+      badgeModeTab: 'Tab',
+      badgeModeBg: 'Bg tab',
+      modePopupLabel: 'Side popup next to Vinted',
+      modePopupHint: 'Smaller window on the side so you keep the listing open',
+      modeTabActiveLabel: 'New active tab',
+      modeTabActiveHint: 'Switches straight to the results tab',
+      modeTabBgLabel: 'New background tab',
+      modeTabBgHint: 'Opens in the background while you keep browsing Vinted',
+      popupWidthLabel: 'Popup window width',
+      popupWidthCompact: 'Compact (460 px)',
+      popupWidthMedium: 'Medium (560 px)',
+      popupWidthWide: 'Wide (700 px)',
+      reusePopupLabel: 'Reuse the same window',
+      reusePopupHint: 'Next clicks refresh the already open popup window',
+      autoCloseLabel: 'Auto-close when returning to Vinted',
+      autoCloseHint: 'Closes the popup or tab once you switch back to Vinted',
+      catLensTitle: 'Google Lens & photos',
+      lensLangLabel: 'Lens results language',
+      lensLangEn: 'English (EN / US)',
+      lensLangPl: 'Polish (PL)',
+      lensLangAuto: 'Browser default',
+      showOnFeedLabel: 'Feed & search results',
+      showOnFeedHint: 'Overlay button on catalog thumbnails',
+      showOnGalleryLabel: 'Item photo gallery',
+      showOnGalleryHint: 'Overlay button on every photo on listing pages',
+      buttonVisibilityLabel: 'Icon visibility',
+      visSubtle: 'Always visible',
+      visHover: 'Only on hover',
+      catRelistTitle: 'Selling & closet',
+      relistToggleLabel: '"Relist" button',
+      relistToggleHint: 'Shown in your closet and own listings (copies photos, title, description & price)',
+      catInboxTitle: 'Messages',
+      badgeInboxDefault: 'Inbox',
+      badgeInboxRunning: 'Running...',
+      badgeInboxOnInbox: 'On /inbox',
+      inboxNoticeHtml:
+        '<strong>Note:</strong> To use this feature, you need your Vinted messages page open (<code>/inbox</code>). On any other page the button stays disabled. If a message is not marked read automatically, open it manually.',
+      inboxBtnStart: 'Mark all as read',
+      inboxBtnStop: 'Stop',
+      inboxBtnStopping: 'Stopping...',
+      inboxBtnStopped: 'Stopped',
+      inboxBtnDone: 'Done',
+      inboxStatRead: 'Read',
+      inboxStatRemaining: 'Left',
+      inboxStatTime: 'Time',
+      inboxStateChecking: 'Checking active tab...',
+      inboxStateScrolling: 'Scrolling message list...',
+      inboxStateReading: 'Reading unread messages...',
+      inboxStateNotInbox: 'You are not currently on your Vinted messages page.',
+      inboxStateDisabled: 'Enable the extension at the top of the popup to use this feature.',
+      inboxStateAborted: 'Stopped reading messages.',
+      inboxStateAllCleared: 'All messages have been marked as read.',
+      inboxStateFinished: 'Finished checking inbox.',
+      inboxStateNoUnread: 'No unread messages found.',
+      inboxStateReady: 'Vinted messages page detected. Ready to start.',
+      statusSaved: 'Settings saved',
+
+      // Content script: Lens & Price bar
+      lensBtnAria: 'Search with Google Lens',
+      lensBtnTitle: 'Search with Google Lens (Ctrl+click: background tab, Shift+click: new tab)',
+      priceBarTitle: 'Compare prices on other portals',
+      retryTitle: 'Retry reading the item name from the photo with Google Lens',
+      retryLabel: '↻ Retry',
+      readingName: 'Reading name…',
+      noDetectedName: 'No detected name',
+      failedReadName: 'Could not identify item name',
+      summaryGoodOffer: 'Good deal',
+      summaryExpensive: 'Above average',
+      summaryEbayLogin: 'eBay Sold requires signing in to ebay.com. Click another portal to compute the average.',
+      summaryBlocked: 'Click a portal to view listings and calculate the live PLN average.',
+      summaryPlaceholder: 'Click a portal to compare market prices in PLN.',
+      pillAvg: 'Average',
+      pillRange: 'Range',
+      pillOffersCount: '{count} listings',
+      pillClickDetails: 'Click to view details',
+      pillLoadingAvg: 'fetching average price...',
+      pillLoginShort: 'sign in',
+      pillLoginTitle: 'eBay requires signing in to your browser to view Sold listings',
+      pillClickToCheck: 'click to check and calculate average',
+
+      // Floating portal summary banner
+      bannerOffers: '{count} listings',
+      bannerCloseTitle: 'Close summary',
+      bannerCloseAria: 'Close',
+      bannerMarketAvg: 'Market average',
+      bannerPriceRange: 'Price range',
+
+      // Relist UI
+      relistLabel: 'Relist',
+      relistLoading: 'Loading…',
+      relistBtnTitle: 'Opens the Sell form with photos, title, description, and price filled automatically',
+      relistPanelParamsTitle: 'Check on form (original item attributes):',
+      relistParamCategory: 'Category',
+      relistParamBrand: 'Brand',
+      relistParamSize: 'Size',
+      relistParamCondition: 'Condition',
+      relistParamColor: 'Color',
+      relistParamMaterial: 'Material',
+      relistNoPhotos: 'No photos',
+      relistPhotosCount: 'Photos ({uploaded}/{total})',
+      relistPhotosLoading: 'Uploading photos (0/{total})…',
+      relistCheckTitle: 'Title',
+      relistCheckDesc: 'Description',
+      relistCheckPrice: 'Price',
+      relistRefillBtn: '↻ Refill form',
+      relistOriginalLink: 'Original ↗',
+      relistPanelHint: 'After clicking Publish, a prompt will appear to help delete the old listing.',
+      relistPublishedBadge: 'Relisted',
+      relistDeletePrompt: 'Your new listing is live. Do you want to delete the old listing to avoid a duplicate?',
+      relistDeleteConfirmBtn: 'Delete old listing',
+      relistDeleteKeepBtn: 'Keep both'
+    })
+  });
+
+  function t(lang, key, vars) {
+    const dict = I18N[lang === 'en' ? 'en' : 'pl'] || I18N.pl;
+    let str = dict[key] !== undefined ? dict[key] : I18N.pl[key] || key;
+    if (vars && typeof vars === 'object') {
+      for (const [k, v] of Object.entries(vars)) {
+        str = str.replace(new RegExp(`\\{${k}\\}`, 'g'), String(v));
+      }
+    }
+    return str;
+  }
+
+  function getPortalTitle(portal, lang) {
+    if (!portal) return '';
+    return t(lang, `portal_${portal.id}`) || portal.title || '';
+  }
+
   const DEFAULT_SETTINGS = Object.freeze({
     enabled: true,
+    uiLanguage: getDefaultUiLanguage(), // 'pl' | 'en'
     vintedDarkMode: false,
     openMode: 'popup', // 'popup' | 'tab-active' | 'tab-background'
     lensLanguage: 'en', // 'en' | 'pl' | 'auto'
@@ -132,6 +447,9 @@
 
   function normalizeSettings(raw) {
     const merged = Object.assign({}, DEFAULT_SETTINGS, raw || {});
+    if (!['pl', 'en'].includes(merged.uiLanguage)) {
+      merged.uiLanguage = getDefaultUiLanguage();
+    }
     if (!['popup', 'tab-active', 'tab-background'].includes(merged.openMode)) {
       merged.openMode = DEFAULT_SETTINGS.openMode;
     }
@@ -528,6 +846,10 @@
     DEFAULT_SETTINGS,
     FALLBACK_PLN_RATES,
     VINTED_URL_PATTERNS,
+    I18N,
+    getDefaultUiLanguage,
+    t,
+    getPortalTitle,
     normalizeSettings,
     normalizeQueryKey,
     isGenericBrandName,

@@ -1,8 +1,9 @@
 (function initPopup() {
-  const { PRICE_PORTALS, DEFAULT_SETTINGS, normalizeSettings } = window.VintedLensShared;
+  const { PRICE_PORTALS, DEFAULT_SETTINGS, normalizeSettings, t, getPortalTitle } = window.VintedLensShared;
 
   const els = {
     enabled: document.getElementById('enabled'),
+    langButtons: Array.from(document.querySelectorAll('#uiLanguageSwitch .lang-switch__btn')),
     vintedDarkMode: document.getElementById('vintedDarkMode'),
     settingsBody: document.getElementById('settings-body'),
     openModes: Array.from(document.querySelectorAll('input[name="openMode"]')),
@@ -48,15 +49,57 @@
   let statusTimer = null;
   let inboxPollTimer = null;
   let activeTabId = null;
+  let currentUiLanguage = DEFAULT_SETTINGS.uiLanguage;
+  let lastInboxInfo = null;
   const portalCheckboxes = new Map();
+  const portalLabels = new Map();
+
+  function tr(key, vars) {
+    return t(currentUiLanguage, key, vars);
+  }
+
+  function applyTranslations(lang) {
+    currentUiLanguage = lang === 'en' ? 'en' : 'pl';
+    document.documentElement.lang = currentUiLanguage;
+
+    document.querySelectorAll('[data-i18n]').forEach((el) => {
+      const key = el.getAttribute('data-i18n');
+      if (key) el.textContent = tr(key);
+    });
+
+    document.querySelectorAll('[data-i18n-html]').forEach((el) => {
+      const key = el.getAttribute('data-i18n-html');
+      if (key) el.innerHTML = tr(key);
+    });
+
+    document.querySelectorAll('[data-i18n-title]').forEach((el) => {
+      const key = el.getAttribute('data-i18n-title');
+      if (key) el.title = tr(key);
+    });
+
+    for (const btn of els.langButtons) {
+      const active = btn.dataset.lang === currentUiLanguage;
+      btn.classList.toggle('is-active', active);
+      btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+    }
+
+    for (const portal of PRICE_PORTALS) {
+      const label = portalLabels.get(portal.id);
+      if (label) {
+        label.title = getPortalTitle(portal, currentUiLanguage);
+      }
+    }
+  }
 
   function buildPortalChips() {
     els.portalChipsPrimary.innerHTML = '';
     els.portalChipsSecondary.innerHTML = '';
+    portalCheckboxes.clear();
+    portalLabels.clear();
     for (const portal of PRICE_PORTALS) {
       const label = document.createElement('label');
       label.className = 'portal-chip';
-      label.title = portal.title;
+      label.title = getPortalTitle(portal, currentUiLanguage);
 
       const input = document.createElement('input');
       input.type = 'checkbox';
@@ -79,11 +122,12 @@
         : els.portalChipsSecondary;
       targetContainer.appendChild(label);
       portalCheckboxes.set(portal.id, input);
+      portalLabels.set(portal.id, label);
     }
   }
 
   function showSavedStatus() {
-    els.status.textContent = 'Zapisano ustawienia';
+    els.status.textContent = tr('statusSaved');
     clearTimeout(statusTimer);
     statusTimer = setTimeout(() => {
       els.status.textContent = '';
@@ -93,7 +137,7 @@
   function updateCategoryBadges(settings) {
     if (els.badgePortals) {
       if (!settings.showPriceBar) {
-        els.badgePortals.textContent = 'Wył.';
+        els.badgePortals.textContent = tr('badgeOff');
       } else {
         const activeCount = PRICE_PORTALS.filter((p) => settings.enabledPortals[p.id] !== false).length;
         els.badgePortals.textContent = `${activeCount}/${PRICE_PORTALS.length}`;
@@ -101,11 +145,11 @@
     }
     if (els.badgeMode) {
       const modeMap = {
-        popup: 'Popup',
-        'tab-active': 'Karta',
-        'tab-background': 'W tle'
+        popup: tr('badgeModePopup'),
+        'tab-active': tr('badgeModeTab'),
+        'tab-background': tr('badgeModeBg')
       };
-      els.badgeMode.textContent = modeMap[settings.openMode] || 'Popup';
+      els.badgeMode.textContent = modeMap[settings.openMode] || tr('badgeModePopup');
     }
     if (els.badgeLang) {
       const langMap = {
@@ -116,11 +160,12 @@
       els.badgeLang.textContent = langMap[settings.lensLanguage] || 'EN / US';
     }
     if (els.badgeRelist) {
-      els.badgeRelist.textContent = settings.showRelistButton ? 'Wł.' : 'Wył.';
+      els.badgeRelist.textContent = settings.showRelistButton ? tr('badgeOn') : tr('badgeOff');
     }
   }
 
   function updateVisibilityStates(settings) {
+    applyTranslations(settings.uiLanguage);
     document.body.classList.toggle('is-dark', Boolean(settings.vintedDarkMode));
     els.settingsBody.classList.toggle('is-disabled', !settings.enabled);
     els.popupOptions.classList.toggle('is-hidden', settings.openMode !== 'popup');
@@ -128,6 +173,9 @@
     els.autoIdentifyRow.style.display = settings.showPriceBar ? '' : 'none';
     els.autoFetchRow.style.display = settings.showPriceBar ? '' : 'none';
     updateCategoryBadges(settings);
+    if (lastInboxInfo) {
+      renderInboxStatus(lastInboxInfo);
+    }
   }
 
   function render(settings) {
@@ -164,6 +212,7 @@
 
     return normalizeSettings({
       enabled: els.enabled.checked,
+      uiLanguage: currentUiLanguage,
       vintedDarkMode: els.vintedDarkMode.checked,
       openMode: selectedMode ? selectedMode.value : DEFAULT_SETTINGS.openMode,
       popupWidth: Number(els.popupWidth.value),
@@ -235,6 +284,7 @@
   }
 
   function renderInboxStatus(info) {
+    lastInboxInfo = info;
     if (!els.inboxReadAllBtn || !els.inboxReadAllLabel || !els.inboxReadAllState) {
       return;
     }
@@ -260,13 +310,13 @@
     if (state.running) {
       els.inboxReadAllBtn.disabled = Boolean(state.stopping);
       if (els.inboxReadAllIcon) els.inboxReadAllIcon.innerHTML = ICON_STOP;
-      els.inboxReadAllLabel.textContent = state.stopping ? 'Zatrzymywanie...' : 'Zatrzymaj';
+      els.inboxReadAllLabel.textContent = state.stopping ? tr('inboxBtnStopping') : tr('inboxBtnStop');
       els.inboxReadAllState.textContent =
         state.phase === 'scroll'
-          ? 'Przewijanie listy wiadomości...'
-          : 'Trwa odczytywanie wiadomości...';
+          ? tr('inboxStateScrolling')
+          : tr('inboxStateReading');
       els.inboxReadAllState.classList.add('is-ready');
-      if (els.badgeInbox) els.badgeInbox.textContent = 'Działa...';
+      if (els.badgeInbox) els.badgeInbox.textContent = tr('badgeInboxRunning');
       startInboxPolling();
       return;
     }
@@ -276,43 +326,43 @@
     if (!isInbox) {
       els.inboxReadAllBtn.disabled = true;
       if (els.inboxReadAllIcon) els.inboxReadAllIcon.innerHTML = ICON_DOUBLE_CHECK;
-      els.inboxReadAllLabel.textContent = 'Odczytaj wszystkie';
-      els.inboxReadAllState.textContent = 'Nie jesteś teraz na stronie swoich wiadomości na Vinted.';
+      els.inboxReadAllLabel.textContent = tr('inboxBtnStart');
+      els.inboxReadAllState.textContent = tr('inboxStateNotInbox');
       els.inboxReadAllState.classList.remove('is-ready');
-      if (els.badgeInbox) els.badgeInbox.textContent = 'Skrzynka';
+      if (els.badgeInbox) els.badgeInbox.textContent = tr('badgeInboxDefault');
       return;
     }
 
     if (!isEnabled) {
       els.inboxReadAllBtn.disabled = true;
       if (els.inboxReadAllIcon) els.inboxReadAllIcon.innerHTML = ICON_DOUBLE_CHECK;
-      els.inboxReadAllLabel.textContent = 'Odczytaj wszystkie';
-      els.inboxReadAllState.textContent = 'Włącz wtyczkę u góry popupu, aby użyć tej funkcji.';
+      els.inboxReadAllLabel.textContent = tr('inboxBtnStart');
+      els.inboxReadAllState.textContent = tr('inboxStateDisabled');
       els.inboxReadAllState.classList.remove('is-ready');
-      if (els.badgeInbox) els.badgeInbox.textContent = 'Wył.';
+      if (els.badgeInbox) els.badgeInbox.textContent = tr('badgeOff');
       return;
     }
 
     els.inboxReadAllBtn.disabled = false;
     if (state.done) {
       if (els.inboxReadAllIcon) els.inboxReadAllIcon.innerHTML = ICON_CHECK;
-      els.inboxReadAllLabel.textContent = state.aborted ? 'Zatrzymano' : 'Gotowe';
+      els.inboxReadAllLabel.textContent = state.aborted ? tr('inboxBtnStopped') : tr('inboxBtnDone');
       if (state.aborted) {
-        els.inboxReadAllState.textContent = 'Zatrzymano odczytywanie wiadomości.';
+        els.inboxReadAllState.textContent = tr('inboxStateAborted');
       } else if (state.allCleared) {
-        els.inboxReadAllState.textContent = 'Wszystkie wiadomości zostały odczytane.';
+        els.inboxReadAllState.textContent = tr('inboxStateAllCleared');
       } else if (state.clicked > 0) {
-        els.inboxReadAllState.textContent = 'Zakończono sprawdzanie skrzynki.';
+        els.inboxReadAllState.textContent = tr('inboxStateFinished');
       } else {
-        els.inboxReadAllState.textContent = 'Brak nieodczytanych wiadomości.';
+        els.inboxReadAllState.textContent = tr('inboxStateNoUnread');
       }
     } else {
       if (els.inboxReadAllIcon) els.inboxReadAllIcon.innerHTML = ICON_DOUBLE_CHECK;
-      els.inboxReadAllLabel.textContent = 'Odczytaj wszystkie';
-      els.inboxReadAllState.textContent = 'Wykryto stronę wiadomości Vinted. Możesz uruchomić odczytywanie.';
+      els.inboxReadAllLabel.textContent = tr('inboxBtnStart');
+      els.inboxReadAllState.textContent = tr('inboxStateReady');
     }
     els.inboxReadAllState.classList.add('is-ready');
-    if (els.badgeInbox) els.badgeInbox.textContent = 'Na /inbox';
+    if (els.badgeInbox) els.badgeInbox.textContent = tr('badgeInboxOnInbox');
   }
 
   function refreshInboxStatus() {
@@ -383,6 +433,15 @@
   });
 
   window.addEventListener('unload', stopInboxPolling);
+
+  els.langButtons.forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const nextLang = btn.dataset.lang === 'en' ? 'en' : 'pl';
+      if (nextLang === currentUiLanguage) return;
+      currentUiLanguage = nextLang;
+      save();
+    });
+  });
 
   els.enabled.addEventListener('change', save);
   els.vintedDarkMode.addEventListener('change', save);
