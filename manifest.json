@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
-  "name": "Vinted Helper",
-  "version": "1.12.7",
-  "description": "Rozpoznawaj rzeczy z Vinted po zdjęciu w Google Lens (EN), porównuj ceny na Vinted, eBay, Grailed, Depop i Vestiaire, wystawiaj ponownie ogłoszenia oraz włączaj Dark Mode.",
+  "name": "Helper for Vinted",
+  "version": "1.12.8",
+  "description": "Google Lens, porównywarka cen w PLN, ponowne wystawianie, odczytywanie wiadomości i Dark Mode. Nieoficjalne narzędzie dla Vinted.",
   "permissions": [
     "storage",
     "contextMenus"
@@ -21,7 +21,7 @@
     "128": "icons/icon128.png"
   },
   "action": {
-    "default_title": "Vinted Helper",
+    "default_title": "Helper for Vinted",
     "default_popup": "popup/popup.html",
     "default_icon": {
       "16": "icons/icon16.png",
