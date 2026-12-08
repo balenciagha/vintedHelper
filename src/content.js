@@ -745,7 +745,7 @@
         labelEl.textContent = cleaned;
         labelEl.classList.remove('is-placeholder');
       } else {
-        labelEl.textContent = placeholderText || 'Czytam nazwę…';
+        labelEl.textContent = placeholderText || tr('readingName');
         labelEl.classList.add('is-placeholder');
       }
     }
@@ -867,7 +867,14 @@
       retryBtn.classList.remove('is-hidden');
     }
     if (!getBarSelectedQuery(bar)) {
-      setBarSelectedQuery(bar, '', tr('failedReadName'));
+      const fallbackTitle = cleanText(bar.dataset.detectedQuery || extractItemQuery());
+      if (fallbackTitle) {
+        setBarSelectedQuery(bar, fallbackTitle);
+        renderNameDropdown(bar, [fallbackTitle], fallbackTitle);
+        requestPriceEstimates(bar, fallbackTitle, false);
+      } else {
+        setBarSelectedQuery(bar, '', tr('failedReadName'));
+      }
     }
   }
 

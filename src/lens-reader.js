@@ -4,22 +4,20 @@
   }
 
   const params = new URLSearchParams(location.search);
-  const isLensPage =
+  const isLensUrl =
     location.hostname === 'lens.google.com' ||
     params.has('vsrid') ||
+    params.has('vsint') ||
     params.has('lns_surface') ||
     params.has('lns_mode') ||
-    ['24', '26', '48', '50'].includes(params.get('udm') || '');
-
-  if (!isLensPage) {
-    return;
-  }
+    params.has('lns_vfs') ||
+    ['24', '26', '44', '48', '50'].includes(params.get('udm') || '');
 
   window.__vintedLensReaderInitialized = true;
 
   const BANNER_ID = 'vinted-lens-detect-banner';
   const PAGE_START_TS = Date.now();
-  const { isGenericBrandName } = window.VintedLensShared || {};
+  const { isGenericBrandName, t } = window.VintedLensShared || {};
   let scanTimer = null;
   let lastReportedBest = '';
   let dismissed = false;
@@ -192,13 +190,25 @@
       .filter((w) => w.length >= 2 && !['the', 'and', 'for', 'with', 'new', 'size', 'men', 'women'].includes(w));
   }
 
-  function isExternalMatchLink(link) {
-    const href = link.getAttribute('href') || '';
-    if (!href.startsWith('http')) {
-      return false;
+  function resolveExternalMatchUrl(link) {
+    const rawHref = link.getAttribute('href') || '';
+    if (!rawHref) return '';
+
+    let targetUrl = rawHref;
+    if (rawHref.startsWith('/url?')) {
+      try {
+        const parsed = new URL(rawHref, location.origin);
+        targetUrl = parsed.searchParams.get('q') || parsed.searchParams.get('url') || '';
+      } catch {
+        return '';
+      }
+    }
+
+    if (!targetUrl.startsWith('http')) {
+      return '';
     }
     try {
-      const host = new URL(href).hostname.toLowerCase();
+      const host = new URL(targetUrl).hostname.toLowerCase();
       if (
         host.endsWith('google.com') ||
         host.endsWith('google.pl') ||
@@ -206,11 +216,11 @@
         host.endsWith('googleusercontent.com') ||
         host.endsWith('googleapis.com')
       ) {
-        return false;
+        return '';
       }
-      return true;
+      return targetUrl;
     } catch {
-      return false;
+      return '';
     }
   }
 
@@ -300,15 +310,16 @@
       }
     }
 
-    const links = scope.querySelectorAll('a[href^="http"]');
+    const links = scope.querySelectorAll('a[href^="http"], a[href^="/url?"]');
     let order = 1;
     for (const link of links) {
       if (candidates.length >= 18) break;
-      if (!isExternalMatchLink(link)) continue;
+      const resolvedUrl = resolveExternalMatchUrl(link);
+      if (!resolvedUrl) continue;
 
       const hasVisualContext =
-        Boolean(link.querySelector('img, h3, [role="heading"]')) ||
-        Boolean(link.closest('[data-hveid]') && link.closest('[data-hveid]').querySelector('img'));
+        Boolean(link.querySelector('img, h3, h2, [role="heading"]')) ||
+        Boolean(link.closest('[data-hveid], li, article') && link.closest('[data-hveid], li, article').querySelector('img'));
       if (!hasVisualContext) continue;
 
       const title = extractTitleFromMatchElement(link);
@@ -320,10 +331,31 @@
 
       candidates.push({
         title,
-        host: getDomainHost(link.getAttribute('href') || ''),
+        host: getDomainHost(resolvedUrl),
         isEntity: false,
         order: order++
       });
+    }
+
+    // Fallback: if Google renders visual match cards with JS click handlers instead of standard <a> tags
+    if (candidates.length < 2) {
+      const headings = scope.querySelectorAll('h3, [role="heading"]');
+      for (const h of headings) {
+        if (candidates.length >= 12) break;
+        const card = h.closest('[data-hveid], li, article, [jscontroller]');
+        if (!card || !card.querySelector('img')) continue;
+        const cleaned = cleanLensTitle(h.textContent || '');
+        if (!cleaned) continue;
+        const key = cleaned.toLowerCase();
+        if (seenNormalized.has(key)) continue;
+        seenNormalized.add(key);
+        candidates.push({
+          title: cleaned,
+          host: 'google-lens-card',
+          isEntity: false,
+          order: order++
+        });
+      }
     }
 
     return candidates;
@@ -435,8 +467,18 @@
       document.documentElement.appendChild(banner);
     }
 
-    chrome.storage.sync.get({ vintedDarkMode: false }, (stored) => {
+    chrome.storage.sync.get({ vintedDarkMode: false, uiLanguage: 'pl' }, (stored) => {
       banner.classList.toggle('is-dark', Boolean(stored && stored.vintedDarkMode));
+      const lang = stored && stored.uiLanguage === 'en' ? 'en' : 'pl';
+      const badgeSpan = banner.querySelector('.vinted-portal-banner__pill--lens span:last-child');
+      if (badgeSpan) {
+        badgeSpan.textContent = lang === 'en' ? 'Applied to Vinted' : 'Wpisano na Vinted';
+      }
+      const closeBtnEl = banner.querySelector('.vinted-portal-banner__close');
+      if (closeBtnEl && typeof t === 'function') {
+        closeBtnEl.title = t(lang, 'bannerCloseAria');
+        closeBtnEl.setAttribute('aria-label', t(lang, 'bannerCloseAria'));
+      }
     });
 
     banner.innerHTML = `
@@ -540,12 +582,18 @@
   try {
     chrome.runtime.sendMessage({ type: 'GET_LENS_IDENTIFY_SESSION' }, (resp) => {
       void chrome.runtime.lastError;
-      if (resp && resp.ok && resp.session && typeof resp.session.hintBrand === 'string') {
+      const hasActiveSession = Boolean(resp && resp.ok && resp.session);
+      if (!isLensUrl && !hasActiveSession) {
+        return;
+      }
+      if (hasActiveSession && typeof resp.session.hintBrand === 'string') {
         sessionHintBrand = resp.session.hintBrand.trim();
       }
       startScanning();
     });
   } catch {
-    startScanning();
+    if (isLensUrl) {
+      startScanning();
+    }
   }
 })();

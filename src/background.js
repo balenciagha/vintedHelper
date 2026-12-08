@@ -31,7 +31,7 @@ const RETURN_CLOSE_DELAY_MS = 220;
 const PRICE_CACHE_TTL_MS = 15 * 60 * 1000;
 const LENS_SESSION_TTL_MS = 5 * 60 * 1000;
 const RELIST_DRAFT_TTL_MS = 30 * 60 * 1000;
-const AUTO_LENS_TIMEOUT_MS = 15 * 1000;
+const AUTO_LENS_TIMEOUT_MS = 20 * 1000;
 const RATES_CACHE_TTL_MS = 12 * 60 * 60 * 1000;
 
 let pendingAutoCloseTimer = null;
@@ -270,7 +270,9 @@ async function handleAutoIdentifyWithLens(
   await cancelPreviousAutoIdentifyForTab(sourceTabId);
 
   const cleanBrand = typeof hintBrand === 'string' ? hintBrand.trim() : '';
-  const lensUrl = buildLensUrl(imageUrl, settings.lensLanguage, cleanBrand);
+  // Do not force &q= multisearch on background uploadbyurl so Google returns full visual matches;
+  // hintBrand is still passed via session to lens-reader.js for brand-aware ranking & correction.
+  const lensUrl = buildLensUrl(imageUrl, settings.lensLanguage);
   try {
     const bgTab = await chrome.tabs.create({
       url: lensUrl,
